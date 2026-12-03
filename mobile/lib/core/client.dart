@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -116,6 +117,40 @@ class RootMoteClient extends ChangeNotifier {
   bool get isConnecting => _connecting;
   String get serverName => _serverName;
   String? get error => _error;
+  static const List<String> _callsigns = [
+    'Nova',
+    'Vortex',
+    'Kitsune',
+    'Orion',
+    'Phantom',
+    'Blaze',
+    'Zenith',
+    'Cobalt',
+    'Lynx',
+    'Spectre',
+    'Atlas',
+    'Pulse',
+    'Echo',
+    'Apex',
+    'Valkyrie',
+    'Shadow',
+  ];
+
+  late String _playerName = _generateRandomCallsign();
+
+  static String _generateRandomCallsign() {
+    final rng = Random();
+    final base = _callsigns[rng.nextInt(_callsigns.length)];
+    final num = rng.nextInt(90) + 10;
+    return '$base-$num';
+  }
+
+  String get playerName => _playerName;
+
+  void regeneratePlayerName() {
+    _playerName = _generateRandomCallsign();
+    notifyListeners();
+  }
   int get pingMs => _pingMs;
   bool get hasGamepad => (_capabilities & Capabilities.gamepad) != 0;
   int get playerSlot {
@@ -195,7 +230,7 @@ class RootMoteClient extends ChangeNotifier {
       );
 
       final hello = ProtocolCodec.wrapFramed(
-        ProtocolCodec.encodeHello(pin: pin, deviceName: 'RootMote Android'),
+        ProtocolCodec.encodeHello(pin: pin, deviceName: _playerName),
       );
       socket.add(hello);
       await socket.flush();
@@ -277,7 +312,7 @@ class RootMoteClient extends ChangeNotifier {
       }
 
       final hello = ProtocolCodec.wrapFramed(
-        ProtocolCodec.encodeHello(pin: pin, deviceName: 'RootMote Android'),
+        ProtocolCodec.encodeHello(pin: pin, deviceName: _playerName),
       );
       await _btChannel.invokeMethod('send', {'bytes': hello});
 

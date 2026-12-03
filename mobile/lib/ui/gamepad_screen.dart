@@ -285,19 +285,30 @@ class _GamepadScreenState extends State<GamepadScreen> {
               ),
             ),
             const SizedBox(width: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: pColor.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: pColor),
-              ),
-              child: Text(
-                'Joueur $slot',
-                style: RootMoteTokens.tabular.copyWith(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: pColor,
+            InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: widget.client.regeneratePlayerName,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: pColor.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: pColor),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      widget.client.playerName,
+                      style: RootMoteTokens.tabular.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: pColor,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.casino_rounded, size: 14, color: pColor),
+                  ],
                 ),
               ),
             ),
@@ -498,7 +509,7 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
           backgroundColor: RootMoteTokens.surface,
-          title: Text('${widget.profile.name} · J${widget.client.playerSlot}'),
+          title: Text('${widget.profile.name} · ${widget.client.playerName}'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -607,7 +618,7 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                                     Icon(Icons.menu_rounded, size: 15, color: widget.playerColor),
                                     const SizedBox(width: 6),
                                     Text(
-                                      'J${widget.client.playerSlot} · ${p.name}',
+                                      '${widget.client.playerName} · ${p.name}',
                                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                                     ),
                                   ],

@@ -275,8 +275,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
         const SizedBox(height: 4),
         Text(
           client.isConnected
-              ? 'Connecté à ${client.serverName} · Joueur ${client.playerSlot}'
-              : 'Sélectionnez votre PC ou choisissez un mode de connexion.',
+              ? 'Connecté à ${client.serverName} · ${client.playerName}'
+              : 'Pseudo : ${client.playerName} · Sélectionnez un PC.',
           style: const TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary),
         ),
 
@@ -305,7 +305,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Latence ${client.pingMs} ms · Joueur J${client.playerSlot}',
+                        'Latence ${client.pingMs} ms · ${client.playerName}',
                         style: RootMoteTokens.tabular.copyWith(
                           fontSize: 12,
                           color: RootMoteTokens.signal,
