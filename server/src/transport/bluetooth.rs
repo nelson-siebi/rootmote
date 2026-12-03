@@ -188,6 +188,7 @@ mod platform {
 
 #[cfg(target_os = "linux")]
 mod platform {
+    use super::BT_RFCOMM_CHANNEL;
     use crate::protocol::Message;
     use crate::transport::SharedState;
     use std::mem::{size_of, zeroed};
