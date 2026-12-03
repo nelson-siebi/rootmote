@@ -6,7 +6,9 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -75,6 +77,28 @@ class MainActivity : FlutterActivity() {
                     "disconnect" -> {
                         disconnectBt()
                         result.success(true)
+                    }
+                    "openSettings" -> {
+                        try {
+                            startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+                    "requestCamera" -> {
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                            == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            result.success(true)
+                        } else {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.CAMERA),
+                                4043
+                            )
+                            result.success(false)
+                        }
                     }
                     else -> result.notImplemented()
                 }

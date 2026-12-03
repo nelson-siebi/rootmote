@@ -43,6 +43,7 @@ class _RootMoteHomeState extends State<RootMoteHome> {
   void initState() {
     super.initState();
     _client.addListener(_onClientUpdate);
+    _client.startDiscovery();
   }
 
   void _onClientUpdate() {

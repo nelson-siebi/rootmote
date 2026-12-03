@@ -57,6 +57,36 @@ pub async fn run_udp_server(port: u16, state: SharedState) -> Result<()> {
     }
 }
 
+/// Broadcasts a lightweight UDP discovery beacon on port 9878 every 1.5s
+/// so Android phones automatically discover this PC on Wi-Fi for 1-tap pairing.
+pub async fn run_udp_discovery_beacon(pc_name: String, tcp_port: u16, udp_port: u16, pin: u32) {
+    let socket = match UdpSocket::bind("0.0.0.0:0").await {
+        Ok(s) => s,
+        Err(e) => {
+            warn!("Discovery beacon socket error: {e}");
+            return;
+        }
+    };
+    if let Err(e) = socket.set_broadcast(true) {
+        warn!("Discovery beacon set_broadcast failed: {e}");
+        return;
+    }
+
+    let payload = format!(
+        "ROOTMOTE|1|{}|{}|{}|{}",
+        pc_name.replace('|', "_"),
+        tcp_port,
+        udp_port,
+        pin
+    );
+    info!("Wi-Fi auto-discovery beacon active on UDP 9878");
+
+    loop {
+        let _ = socket.send_to(payload.as_bytes(), "255.255.255.255:9878").await;
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    }
+}
+
 /// Broadcasts `_rootmote._tcp.local.` over mDNS so Android auto-discovers this PC on Wi-Fi.
 pub fn start_mdns_advertiser(pc_name: &str, ip: &str, tcp_port: u16, udp_port: u16) -> Option<ServiceDaemon> {
     let mdns = match ServiceDaemon::new() {

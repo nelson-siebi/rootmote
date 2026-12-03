@@ -13,14 +13,90 @@ class BluetoothDeviceInfo {
   const BluetoothDeviceInfo({required this.name, required this.address});
 }
 
+class DiscoveredPc {
+  final String name;
+  final String ip;
+  final int tcpPort;
+  final int udpPort;
+  final int pin;
+  final DateTime lastSeen;
+
+  const DiscoveredPc({
+    required this.name,
+    required this.ip,
+    required this.tcpPort,
+    required this.udpPort,
+    required this.pin,
+    required this.lastSeen,
+  });
+}
+
 class RootMoteClient extends ChangeNotifier {
   static const _btChannel = MethodChannel('com.rootmote/bluetooth');
   static const _hapticChannel = MethodChannel('com.rootmote/haptics');
 
   Socket? _tcp;
   RawDatagramSocket? _udp;
+  RawDatagramSocket? _discoverySocket;
   InternetAddress? _udpHost;
   int _udpPort = 9877;
+
+  final Map<String, DiscoveredPc> _discovered = {};
+  List<DiscoveredPc> get discoveredPcs {
+    final now = DateTime.now();
+    _discovered.removeWhere((_, v) => now.difference(v.lastSeen).inSeconds > 8);
+    return _discovered.values.toList();
+  }
+
+  /// Starts listening for RootMote PC UDP beacons on port 9878 (1-tap Wi-Fi discovery).
+  Future<void> startDiscovery() async {
+    if (_discoverySocket != null) return;
+    try {
+      final sock = await RawDatagramSocket.bind(
+        InternetAddress.anyIPv4,
+        9878,
+        reuseAddress: true,
+      );
+      sock.broadcastEnabled = true;
+      _discoverySocket = sock;
+      sock.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final dg = sock.receive();
+        if (dg == null) return;
+        final msg = String.fromCharCodes(dg.data).trim();
+        final parts = msg.split('|');
+        if (parts.length >= 6 && parts[0] == 'ROOTMOTE') {
+          final ip = dg.address.address;
+          _discovered[ip] = DiscoveredPc(
+            name: parts[2],
+            ip: ip,
+            tcpPort: int.tryParse(parts[3]) ?? 9876,
+            udpPort: int.tryParse(parts[4]) ?? 9877,
+            pin: int.tryParse(parts[5]) ?? 0,
+            lastSeen: DateTime.now(),
+          );
+          notifyListeners();
+        }
+      });
+    } catch (_) {
+      // Non-fatal if port 9878 is busy
+    }
+  }
+
+  Future<void> openBluetoothSettings() async {
+    try {
+      await _btChannel.invokeMethod('openSettings');
+    } catch (_) {}
+  }
+
+  Future<bool> requestCameraPermission() async {
+    try {
+      final ok = await _btChannel.invokeMethod<bool>('requestCamera');
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   TransportMode _mode = TransportMode.none;
   bool _connected = false;
@@ -150,7 +226,11 @@ class RootMoteClient extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      _error = 'Connexion impossible: $e';
+      if (mode == TransportMode.usb) {
+        _error = 'Tunnel USB introuvable : vérifiez le câble et acceptez « Autoriser le débogage USB » sur votre téléphone.';
+      } else {
+        _error = 'Connexion Wi-Fi impossible ($host:$tcpPort) : vérifiez le même Wi-Fi et le pare-feu Windows.';
+      }
       _connecting = false;
       await disconnect();
       return false;

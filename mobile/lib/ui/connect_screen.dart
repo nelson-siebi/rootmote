@@ -23,6 +23,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   _ConnectTab _tab = _ConnectTab.wifi;
   List<BluetoothDeviceInfo> _btDevices = [];
   bool _loadingBt = false;
+  String? _btStatus;
 
   @override
   void dispose() {
@@ -34,6 +35,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _openQrScanner() async {
+    final granted = await widget.client.requestCameraPermission();
+    if (!granted && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Autorisez la caméra puis appuyez à nouveau sur Scanner QR Code.'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
     final result = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const _QrScannerPage()),
     );
@@ -64,12 +75,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _loadBluetooth() async {
-    setState(() => _loadingBt = true);
+    setState(() {
+      _loadingBt = true;
+      _btStatus = 'Recherche des appareils appairés...';
+    });
     final list = await widget.client.getPairedBluetoothDevices();
     if (mounted) {
       setState(() {
         _btDevices = list;
         _loadingBt = false;
+        _btStatus = list.isEmpty
+            ? 'Aucun appareil appairé trouvé (vérifiez que le Bluetooth est activé et la permission « Appareils à proximité » autorisée).'
+            : '${list.length} appareil(s) appairé(s) détecté(s).';
       });
     }
   }
@@ -105,6 +122,65 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 TextButton(
                   onPressed: client.disconnect,
                   child: const Text('Quitter'),
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        // Auto-discovered PCs on Wi-Fi (1-tap instant connect!)
+        if (client.discoveredPcs.isNotEmpty && !client.isConnected) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 16),
+            decoration: BoxDecoration(
+              color: RootMoteTokens.surface,
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+              border: Border.all(color: RootMoteTokens.signal.withValues(alpha: 0.6)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.wifi_find_rounded, size: 18, color: RootMoteTokens.signal),
+                    SizedBox(width: 8),
+                    Text(
+                      'PC détecté sur votre Wi-Fi',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: RootMoteTokens.signal,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ...client.discoveredPcs.map(
+                  (pc) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.computer_rounded, color: RootMoteTokens.textPrimary),
+                    title: Text(pc.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Text(
+                      '${pc.ip} · PIN ${pc.pin}',
+                      style: RootMoteTokens.tabular.copyWith(
+                        fontSize: 12,
+                        color: RootMoteTokens.textSecondary,
+                      ),
+                    ),
+                    trailing: FilledButton(
+                      onPressed: client.isConnecting
+                          ? null
+                          : () => client.connectWifi(
+                                ip: pc.ip,
+                                tcpPort: pc.tcpPort,
+                                udpPort: pc.udpPort,
+                                pin: pc.pin,
+                                serverName: pc.name,
+                              ),
+                      child: const Text('Connecter'),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -365,17 +441,32 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
                 TextButton.icon(
                   onPressed: _loadingBt ? null : _loadBluetooth,
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text('Actualiser'),
+                  icon: _loadingBt
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(_loadingBt ? 'Scan...' : 'Actualiser'),
                 ),
               ],
             ),
-            if (_btDevices.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
+            if (_btStatus != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 8),
                 child: Text(
-                  'Appairez votre PC dans les réglages Bluetooth Android, puis appuyez sur Actualiser.',
-                  style: TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary),
+                  _btStatus!,
+                  style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                ),
+              ),
+            if (_btDevices.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: OutlinedButton.icon(
+                  onPressed: client.openBluetoothSettings,
+                  icon: const Icon(Icons.settings_bluetooth_rounded, size: 18),
+                  label: const Text('Ouvrir les réglages Bluetooth'),
                 ),
               )
             else
@@ -434,10 +525,20 @@ class _QrScannerPageState extends State<_QrScannerPage> {
   final MobileScannerController _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     formats: const [BarcodeFormat.qrCode],
-    autoStart: true,
+    autoStart: false,
   );
   bool _handled = false;
   bool _torchOn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _controller.start();
+      }
+    });
+  }
 
   @override
   void dispose() {

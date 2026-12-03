@@ -95,6 +95,16 @@ async fn main() -> Result<()> {
         });
     }
 
+    // Spawn UDP discovery beacon (port 9878) for 1-tap Wi-Fi detection on Android
+    {
+        let beacon_name = pc_name.clone();
+        let tcp_p = cfg.tcp_port;
+        let udp_p = cfg.udp_port;
+        tokio::spawn(async move {
+            transport::lan::run_udp_discovery_beacon(beacon_name, tcp_p, udp_p, pin).await;
+        });
+    }
+
     // Spawn UDP real-time server
     let udp_port = cfg.udp_port;
     let udp_state = state.clone();
