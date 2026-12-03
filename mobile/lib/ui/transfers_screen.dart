@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/transfer_manager.dart';
@@ -29,8 +28,7 @@ class _TransfersScreenState extends State<TransfersScreen> {
   }
 
   Future<void> _pickAndUpload() async {
-    final picked = await FilePicker.platform.pickFiles();
-    final path = picked?.files.single.path;
+    final path = await pickLocalFile();
     if (path == null) return;
     // Send to PC Downloads/RootMote by default via fs.roots lookup
     String targetDir = 'C:\\Users\\Public\\Downloads';

@@ -6,9 +6,13 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.provider.Settings
+import java.io.File
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -33,6 +37,8 @@ class MainActivity : FlutterActivity() {
     private var btOut: OutputStream? = null
     private var pendingBtResult: MethodChannel.Result? = null
     private var pendingCamResult: MethodChannel.Result? = null
+    private var pendingPickResult: MethodChannel.Result? = null
+    private val pickRequestCode = 4044
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -102,6 +108,30 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.rootmote/files")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "pickFile") {
+                    if (pendingPickResult != null) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    pendingPickResult = result
+                    try {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, pickRequestCode)
+                    } catch (_: Exception) {
+                        pendingPickResult = null
+                        result.success(null)
+                    }
+                } else {
+                    result.notImplemented()
                 }
             }
 
@@ -232,6 +262,44 @@ class MainActivity : FlutterActivity() {
         } else {
             @Suppress("DEPRECATION")
             vibrator.vibrate(durationMs)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pickRequestCode) return
+        val res = pendingPickResult
+        pendingPickResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            res?.success(null)
+            return
+        }
+        Thread {
+            val path = copyUriToCache(uri)
+            runOnUiThread { res?.success(path) }
+        }.start()
+    }
+
+    private fun copyUriToCache(uri: Uri): String? {
+        return try {
+            var name = "fichier_${System.currentTimeMillis()}"
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) {
+                    c.getString(idx)?.let { if (it.isNotBlank()) name = it }
+                }
+            }
+            val dir = File(cacheDir, "rootmote_uploads").apply { mkdirs() }
+            val out = File(dir, name.replace("/", "_"))
+            contentResolver.openInputStream(uri)?.use { input ->
+                out.outputStream().use { output -> input.copyTo(output, 65536) }
+            } ?: return null
+            out.absolutePath
+        } catch (_: Exception) {
+            null
         }
     }
 

@@ -3,8 +3,18 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'client.dart';
+
+/// Native Android document picker (no third-party plugin). Returns a local cached path.
+Future<String?> pickLocalFile() async {
+  try {
+    return await const MethodChannel('com.rootmote/files').invokeMethod<String>('pickFile');
+  } catch (_) {
+    return null;
+  }
+}
 
 enum TransferDirection { downloadFromPc, uploadToPc }
 

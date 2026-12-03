@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/client.dart';
@@ -84,8 +83,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
 
   Future<void> _uploadToCurrentDir() async {
     if (_currentPath.isEmpty) return;
-    final picked = await FilePicker.platform.pickFiles();
-    final localPath = picked?.files.single.path;
+    final localPath = await pickLocalFile();
     if (localPath == null) return;
     await widget.transfers.startUpload(localPath: localPath, remoteDir: _currentPath);
     if (mounted) {
