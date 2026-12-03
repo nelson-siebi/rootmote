@@ -180,19 +180,12 @@ fn apply_gamepad_kb_mouse_fallback(
 ) {
     use crate::protocol::{gamepad_btn, MouseButton};
 
-    // Helper: emit key press/release only on state transition
-    let mut sync_key = |vk: u16, was_down: bool, is_down: bool| {
-        if was_down != is_down {
-            kb.key_event(vk, is_down);
-        }
-    };
-
     // Left stick -> WASD (threshold 10000 / 32767)
     const THRESH: i16 = 10_000;
-    sync_key(0x57, prev.ly > THRESH, curr.ly > THRESH); // W (Up)
-    sync_key(0x53, prev.ly < -THRESH, curr.ly < -THRESH); // S (Down)
-    sync_key(0x41, prev.lx < -THRESH, curr.lx < -THRESH); // A (Left)
-    sync_key(0x44, prev.lx > THRESH, curr.lx > THRESH); // D (Right)
+    sync_key(kb, 0x57, prev.ly > THRESH, curr.ly > THRESH); // W (Up)
+    sync_key(kb, 0x53, prev.ly < -THRESH, curr.ly < -THRESH); // S (Down)
+    sync_key(kb, 0x41, prev.lx < -THRESH, curr.lx < -THRESH); // A (Left)
+    sync_key(kb, 0x44, prev.lx > THRESH, curr.lx > THRESH); // D (Right)
 
     // Right stick -> smooth mouse camera aiming
     if curr.rx.abs() > 4000 || curr.ry.abs() > 4000 {
@@ -232,6 +225,12 @@ fn apply_gamepad_kb_mouse_fallback(
     ];
 
     for &(mask, vk) in mappings {
-        sync_key(vk, (prev.buttons & mask) != 0, (curr.buttons & mask) != 0);
+        sync_key(kb, vk, (prev.buttons & mask) != 0, (curr.buttons & mask) != 0);
+    }
+}
+
+fn sync_key(kb: &mut mouse_kb::OsMouseKb, vk: u16, was_down: bool, is_down: bool) {
+    if was_down != is_down {
+        kb.key_event(vk, is_down);
     }
 }
