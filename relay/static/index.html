@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RootMote — Contrôle PC ultra-rapide & Manette virtuelle (Windows, Ubuntu, Kali, Android)</title>
+  <meta name="description" content="RootMote est la plateforme open source de contrôle PC à distance ultra-fluide (Wi-Fi, USB, Bluetooth, Internet) : souris 0 ms, clavier direct, 4 manettes Xbox/DualSense, transfert de fichiers et partage d'écran. Créé par Nelsius Studio Ltd." />
+  <meta name="keywords" content="RootMote, PC Remote, manette virtuelle Android, contrôle PC à distance, Windows, Ubuntu, Kali Linux, open source, Nelsius Studio" />
+  <meta property="og:title" content="RootMote — Contrôle PC ultra-rapide & Manette virtuelle" />
+  <meta property="og:description" content="Pilotez votre PC Windows, Ubuntu ou Kali depuis Android en Wi-Fi, USB, Bluetooth ou via Internet avec une latence minimale." />
+  <meta property="og:type" content="website" />
+  <link rel="alternate" hreflang="fr" href="/?lang=fr" />
+  <link rel="alternate" hreflang="en" href="/?lang=en" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "RootMote",
+    "operatingSystem": "Windows, Ubuntu, Kali Linux, Android",
+    "applicationCategory": "UtilitiesApplication",
+    "license": "https://opensource.org/licenses/MIT",
+    "author": {
+      "@type": "Organization",
+      "name": "Nelsius Studio Ltd."
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "XOF"
+    }
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #0b0d11;
+      --surface: #131720;
+      --raised: #1a202c;
+      --border: #263042;
+      --text: #f3f6fb;
+      --muted: #94a3b8;
+      --signal: #00e599;
+      --signal-dim: #0c3125;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(11, 13, 17, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+    }
+    .brand img { width: 32px; height: 32px; border-radius: 8px; object-fit: cover; }
+    .nav-links { display: flex; align-items: center; gap: 24px; font-size: 14px; color: var(--muted); }
+    .nav-links a:hover { color: var(--text); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+    .lang-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 11px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--signal); color: #051b13; }
+    .btn-outline { background: var(--surface); color: var(--text); border-color: var(--border); }
+    .btn-outline:hover { border-color: var(--signal); }
+
+    /* Hero */
+    .hero { padding: 84px 0 64px; border-bottom: 1px solid var(--border); }
+    .hero-grid { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 48px; align-items: center; }
+    .hero h1 {
+      font-size: clamp(2.3rem, 4.8vw, 3.85rem);
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+      margin-bottom: 20px;
+    }
+    .hero p {
+      font-size: 17px;
+      color: var(--muted);
+      max-width: 58ch;
+      margin-bottom: 28px;
+    }
+    .hero-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 36px; }
+    .specs-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+    }
+    .spec-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 13px 0;
+      border-bottom: 1px solid rgba(38, 48, 66, 0.6);
+      font-size: 14px;
+    }
+    .spec-row:last-child { border-bottom: none; }
+    .spec-k { color: var(--muted); }
+    .spec-v { font-weight: 700; color: var(--text); }
+    .spec-v.accent { color: var(--signal); }
+
+    /* Sections */
+    section { padding: 72px 0; border-bottom: 1px solid var(--border); }
+    .sec-head { margin-bottom: 36px; max-width: 64ch; }
+    .sec-head h2 {
+      font-size: clamp(1.6rem, 3vw, 2.3rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 10px;
+    }
+    .sec-head p { color: var(--muted); font-size: 15px; }
+
+    /* OS Downloads Grid */
+    .os-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+    .os-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .os-head { display: flex; align-items: center; gap: 12px; }
+    .os-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: var(--raised);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .os-card h3 { font-size: 17px; font-weight: 700; }
+    .os-card p { font-size: 13.5px; color: var(--muted); flex: 1; }
+    .code-snip {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--signal);
+      overflow-x: auto;
+    }
+
+    /* Editorial Features Split */
+    .feat-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 28px 40px; }
+    .feat-item { padding-top: 16px; border-top: 1px solid var(--border); }
+    .feat-item h3 { font-size: 16px; font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; gap: 10px; }
+    .feat-item p { font-size: 14px; color: var(--muted); }
+
+    /* Pricing */
+    .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 18px; }
+    .price-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .price-card.featured { border-color: var(--signal); }
+    .price-amount { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; }
+    .price-unit { font-size: 13px; color: var(--muted); font-weight: 500; }
+
+    /* Footer */
+    footer { padding: 44px 0; font-size: 13.5px; color: var(--muted); }
+    .foot-grid { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 18px; }
+    .foot-links { display: flex; flex-wrap: wrap; gap: 20px; }
+    .foot-links a:hover { color: var(--text); }
+
+    @media (max-width: 860px) {
+      .hero-grid, .feat-list { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="container nav">
+    <a class="brand" href="/">
+      <img id="siteLogo" src="" alt="" style="display:none" />
+      <svg id="defaultLogo" width="30" height="30" viewBox="0 0 32 32" fill="none">
+        <rect width="32" height="32" rx="8" fill="#131720" stroke="#263042"/>
+        <circle cx="13" cy="13" r="5" stroke="#F3F6FB" stroke-width="2.2"/>
+        <path d="M17 17L23 23" stroke="#00E599" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M19 8.5C21.5 9.5 23 11.5 23.5 14" stroke="#00E599" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <span id="siteName">RootMote</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#downloads" data-i18n="nav_dl">Téléchargements</a>
+      <a href="#features" data-i18n="nav_feat">Fonctionnalités</a>
+      <a href="#pricing" data-i18n="nav_price">Tarifs</a>
+      <a id="navGithub" href="https://github.com/nelson-siebi/rootmote" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <div class="nav-actions">
+      <button class="lang-btn" id="langToggle" onclick="toggleLang()">EN</button>
+      <a class="btn btn-primary" href="/account" data-i18n="nav_account">Mon Compte</a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- Hero -->
+  <div class="hero">
+    <div class="container hero-grid">
+      <div>
+        <h1 data-i18n="hero_title">Votre téléphone devient le contrôleur ultime de votre PC.</h1>
+        <p data-i18n="hero_sub">
+          Souris 0 ms, clavier direct, jusqu’à 4 manettes Xbox & DualSense simultanées, explorateur de fichiers, partage d’écran et connexion via Internet. Serveur natif en Rust pour Windows, Ubuntu et Kali Linux.
+        </p>
+        <div class="hero-cta">
+          <a href="#downloads" class="btn btn-primary" data-i18n="cta_dl">Télécharger gratuitement</a>
+          <a id="heroGithub" href="https://github.com/nelson-siebi/rootmote" target="_blank" rel="noopener" class="btn btn-outline">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55v-2.16c-3.2.69-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.18 1.18a11.04 11.04 0 0 1 5.78 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.41-2.7 5.39-5.26 5.67.41.36.78 1.07.78 2.15v3.19c0 .31.21.67.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+            <span>Open Source (MIT)</span>
+          </a>
+        </div>
+      </div>
+      <div class="specs-panel">
+        <div class="spec-row"><span class="spec-k" data-i18n="sp_lat">Latence USB / Wi-Fi</span><span class="spec-v accent tabular">&lt; 1 ms · 120–250 Hz</span></div>
+        <div class="spec-row"><span class="spec-k" data-i18n="sp_cpu">Veille silencieuse PC</span><span class="spec-v tabular">0 % CPU · &lt; 12 Mo RAM</span></div>
+        <div class="spec-row"><span class="spec-k" data-i18n="sp_mp">Multi-joueurs local</span><span class="spec-v tabular">1 à 4 manettes distinctes</span></div>
+        <div class="spec-row"><span class="spec-k" data-i18n="sp_os">Systèmes supportés</span><span class="spec-v">Windows · Ubuntu · Kali · Android</span></div>
+        <div class="spec-row"><span class="spec-k" data-i18n="sp_tr">Transports</span><span class="spec-v">Wi-Fi · USB · Bluetooth · Internet</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Downloads -->
+  <section id="downloads">
+    <div class="container">
+      <div class="sec-head">
+        <h2 data-i18n="dl_title">Télécharger RootMote pour tous vos appareils</h2>
+        <p data-i18n="dl_sub">Installez le serveur sur votre PC (Windows, Ubuntu ou Kali) et l’application sur votre téléphone Android.</p>
+      </div>
+      <div class="os-grid">
+        <!-- Windows -->
+        <div class="os-card">
+          <div class="os-head">
+            <div class="os-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="#38BDF8"><path d="M2 3.5 11 2.2v9.1H2V3.5zm10-1.4L22 1v10.3H12V2.1zM2 12.7h9v9.1l-9-1.3v-7.8zm10 0h10V23l-10-1.4v-8.9z"/></svg>
+            </div>
+            <h3>Windows 10 / 11</h3>
+          </div>
+          <p data-i18n="dl_win">Installeur complet <b>RootMote-Setup.exe</b> (démarrage silencieux 0 % CPU + pare-feu auto) ou exécutable portable 64-bit.</p>
+          <a id="dlWin" href="https://github.com/nelson-siebi/rootmote/actions" target="_blank" rel="noopener" class="btn btn-primary" style="justify-content:center" data-i18n="btn_dl_win">Télécharger Windows</a>
+        </div>
+
+        <!-- Ubuntu -->
+        <div class="os-card">
+          <div class="os-head">
+            <div class="os-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F97316" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="18.5" cy="12" r="2" fill="#F97316"/><circle cx="8.5" cy="6.2" r="2" fill="#F97316"/><circle cx="8.5" cy="17.8" r="2" fill="#F97316"/></svg>
+            </div>
+            <h3>Ubuntu Linux</h3>
+          </div>
+          <p data-i18n="dl_ubu">Binaire natif <code>/dev/uinput</code> compatible <b>X11 et Wayland</b>, avec 4 manettes Xbox 360 natives sans aucun pilote tiers.</p>
+          <div class="code-snip">./scripts/install-linux.sh &amp;&amp; ./rootmote-server</div>
+          <a id="dlUbu" href="https://github.com/nelson-siebi/rootmote/actions" target="_blank" rel="noopener" class="btn btn-outline" style="justify-content:center" data-i18n="btn_dl_lin">Télécharger Linux</a>
+        </div>
+
+        <!-- Kali Linux -->
+        <div class="os-card">
+          <div class="os-head">
+            <div class="os-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#60A5FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg>
+            </div>
+            <h3>Kali Linux</h3>
+          </div>
+          <p data-i18n="dl_kali">Parfaitement supporté sur Kali (XFCE / GNOME / Wayland) : contrôle clavier, souris, BlueZ RFCOMM et ADB USB prêts à l’emploi.</p>
+          <div class="code-snip">sudo apt install adb bluez &amp;&amp; ./scripts/install-linux.sh</div>
+          <a id="dlKali" href="https://github.com/nelson-siebi/rootmote/actions" target="_blank" rel="noopener" class="btn btn-outline" style="justify-content:center" data-i18n="btn_dl_kali">Télécharger Kali</a>
+        </div>
+
+        <!-- Android -->
+        <div class="os-card">
+          <div class="os-head">
+            <div class="os-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="#00E599"><path d="M17.6 9.48l1.84-3.18a.5.5 0 1 0-.86-.5l-1.87 3.23A11.4 11.4 0 0 0 12 8c-1.7 0-3.3.37-4.71 1.03L5.42 5.8a.5.5 0 1 0-.86.5l1.84 3.18A10.1 10.1 0 0 0 2 18h20a10.1 10.1 0 0 0-4.4-8.52zM7.5 14a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm9 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></svg>
+            </div>
+            <h3>Android (APK)</h3>
+          </div>
+          <p data-i18n="dl_and">Découverte Wi-Fi 1-clic, USB direct, Bluetooth, Internet, Clavier direct, Touchpad 0 ms et Manettes Plein Écran Paysage.</p>
+          <a id="dlAnd" href="https://github.com/nelson-siebi/rootmote/actions" target="_blank" rel="noopener" class="btn btn-primary" style="justify-content:center" data-i18n="btn_dl_and">Télécharger APK</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section id="features">
+    <div class="container">
+      <div class="sec-head">
+        <h2 data-i18n="feat_title">Conçu pour la vitesse, pensé pour les joueurs et les pros</h2>
+        <p data-i18n="feat_sub">Protocole binaire compact écrit en Rust, sans surcharge CPU ni latence parasite.</p>
+      </div>
+      <div class="feat-list">
+        <div class="feat-item">
+          <h3 data-i18n="f1_t">Connexion instantanée sur 4 canaux</h3>
+          <p data-i18n="f1_d">Détection automatique en 1 clic sur Wi-Fi, tunnel USB haute vitesse (&lt; 1 ms), Bluetooth RFCOMM hors-ligne et relais Internet sécurisé pour contrôler votre PC depuis n’importe où.</p>
+        </div>
+        <div class="feat-item">
+          <h3 data-i18n="f2_t">Manettes configurables & Multi-joueurs (1 à 4)</h3>
+          <p data-i18n="f2_d">Profils Xbox Series, PlayStation DualSense, Volant Course gyroscopique et profils sur-mesure en plein écran Paysage, avec vibrations haptiques et support jusqu’à 4 téléphones sur le même PC.</p>
+        </div>
+        <div class="feat-item">
+          <h3 data-i18n="f3_t">Touchpad 0 ms & Clavier sur-mesure</h3>
+          <p data-i18n="f3_d">Frappe directe avec le clavier de votre téléphone (accents inclus), captures d’écran, sélection, et constructeur visuel de raccourcis (Ctrl, Alt, Shift, Win + n’importe quelle touche).</p>
+        </div>
+        <div class="feat-item">
+          <h3 data-i18n="f4_t">Suite V2 complète & Open Source</h3>
+          <p data-i18n="f4_d">Explorateur de fichiers PC, transferts reprenables SHA-256, partage d’écran bidirectionnel et caméra live — le tout 100 % open source sous licence MIT.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Dynamic Pricing -->
+  <section id="pricing">
+    <div class="container">
+      <div class="sec-head">
+        <h2 data-i18n="pr_title">Tarifs simples et transparents</h2>
+        <p data-i18n="pr_sub">Gratuit pour tous les usages essentiels. Passez en Pro avec Nelsius Pay pour la priorité Internet et zéro publicité.</p>
+      </div>
+      <div id="pricingGrid" class="pricing-grid"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="container foot-grid">
+    <div>
+      <strong id="footBrand">RootMote</strong> · <span data-i18n="foot_by">Créé par</span> <strong>Nelsius Studio Ltd.</strong> · Licence MIT
+    </div>
+    <div class="foot-links">
+      <a id="footGithub" href="https://github.com/nelson-siebi/rootmote" target="_blank" rel="noopener">GitHub</a>
+      <a id="footContact" href="mailto:contact@rootmote.app">Contact</a>
+      <a href="/account" data-i18n="nav_account">Mon Compte</a>
+      <a href="/admin">Admin</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  const I18N = {
+    fr: {
+      nav_dl: 'Téléchargements', nav_feat: 'Fonctionnalités', nav_price: 'Tarifs', nav_account: 'Mon Compte',
+      hero_title: 'Votre téléphone devient le contrôleur ultime de votre PC.',
+      hero_sub: 'Souris 0 ms, clavier direct, jusqu’à 4 manettes Xbox & DualSense simultanées, explorateur de fichiers, partage d’écran et connexion via Internet. Serveur natif en Rust pour Windows, Ubuntu et Kali Linux.',
+      cta_dl: 'Télécharger gratuitement',
+      sp_lat: 'Latence USB / Wi-Fi', sp_cpu: 'Veille silencieuse PC', sp_mp: 'Multi-joueurs local', sp_os: 'Systèmes supportés', sp_tr: 'Transports',
+      dl_title: 'Télécharger RootMote pour tous vos appareils',
+      dl_sub: 'Installez le serveur sur votre PC (Windows, Ubuntu ou Kali) et l’application sur votre téléphone Android.',
+      btn_dl_win: 'Télécharger Windows', btn_dl_lin: 'Télécharger Linux', btn_dl_kali: 'Télécharger Kali', btn_dl_and: 'Télécharger APK',
+      feat_title: 'Conçu pour la vitesse, pensé pour les joueurs et les pros',
+      feat_sub: 'Protocole binaire compact écrit en Rust, sans surcharge CPU ni latence parasite.',
+      f1_t: 'Connexion instantanée sur 4 canaux', f1_d: 'Détection automatique en 1 clic sur Wi-Fi, tunnel USB haute vitesse (< 1 ms), Bluetooth RFCOMM hors-ligne et relais Internet sécurisé pour contrôler votre PC depuis n’importe où.',
+      f2_t: 'Manettes configurables & Multi-joueurs (1 à 4)', f2_d: 'Profils Xbox Series, PlayStation DualSense, Volant Course gyroscopique et profils sur-mesure en plein écran Paysage, avec vibrations haptiques et support jusqu’à 4 téléphones sur le même PC.',
+      f3_t: 'Touchpad 0 ms & Clavier sur-mesure', f3_d: 'Frappe directe avec le clavier de votre téléphone (accents inclus), captures d’écran, sélection, et constructeur visuel de raccourcis (Ctrl, Alt, Shift, Win + n’importe quelle touche).',
+      f4_t: 'Suite V2 complète & Open Source', f4_d: 'Explorateur de fichiers PC, transferts reprenables SHA-256, partage d’écran bidirectionnel et caméra live — le tout 100 % open source sous licence MIT.',
+      pr_title: 'Tarifs simples et transparents',
+      pr_sub: 'Gratuit pour tous les usages essentiels. Passez en Pro avec Nelsius Pay pour la priorité Internet et zéro publicité.',
+      foot_by: 'Créé par'
+    },
+    en: {
+      nav_dl: 'Downloads', nav_feat: 'Features', nav_price: 'Pricing', nav_account: 'My Account',
+      hero_title: 'Turn your phone into the ultimate PC controller.',
+      hero_sub: '0 ms touchpad, live phone keyboard, up to 4 simultaneous Xbox & DualSense gamepads, PC file explorer, screen sharing, and Internet remote access. Native Rust host for Windows, Ubuntu & Kali Linux.',
+      cta_dl: 'Download for Free',
+      sp_lat: 'USB / Wi-Fi Latency', sp_cpu: 'Silent PC Standby', sp_mp: 'Local Multiplayer', sp_os: 'Supported Platforms', sp_tr: 'Transports',
+      dl_title: 'Download RootMote for every device',
+      dl_sub: 'Install the lightweight Rust host on Windows, Ubuntu, or Kali Linux and the companion app on Android.',
+      btn_dl_win: 'Download Windows', btn_dl_lin: 'Download Linux', btn_dl_kali: 'Download Kali', btn_dl_and: 'Download APK',
+      feat_title: 'Engineered for zero lag, built for gamers and power users',
+      feat_sub: 'Compact binary protocol written in Rust with zero idle CPU usage.',
+      f1_t: 'Instant 4-channel connectivity', f1_d: '1-tap Wi-Fi auto-discovery, sub-millisecond USB ADB tunnel, offline Bluetooth RFCOMM, and encrypted Internet relay.',
+      f2_t: 'Custom Gamepads & 4-Player Local', f2_d: 'Xbox Series, PlayStation DualSense, Gyro Racing Wheel, and custom fullscreen landscape layouts with real haptic rumble.',
+      f3_t: '0 ms Touchpad & Custom Shortcuts', f3_d: 'Type live with your phone keyboard, trigger screenshots, select all, and build custom Ctrl/Alt/Shift/Win key combos.',
+      f4_t: 'Full V2 Suite & Open Source', f4_d: 'PC file browser, resumable SHA-256 file transfers, bidirectional screen sharing, and live camera — 100% open source (MIT).',
+      pr_title: 'Simple, transparent pricing',
+      pr_sub: 'Free for all core features. Upgrade to Pro with Nelsius Pay for priority Internet routing and zero ads.',
+      foot_by: 'Created by'
+    }
+  };
+
+  let LANG = new URLSearchParams(location.search).get('lang') || localStorage.getItem('rm_lang') || 'fr';
+  function applyLang() {
+    document.documentElement.lang = LANG;
+    document.getElementById('langToggle').textContent = LANG === 'fr' ? 'EN' : 'FR';
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const k = el.getAttribute('data-i18n');
+      if (I18N[LANG] && I18N[LANG][k]) el.textContent = I18N[LANG][k];
+    });
+  }
+  function toggleLang() {
+    LANG = LANG === 'fr' ? 'en' : 'fr';
+    localStorage.setItem('rm_lang', LANG);
+    applyLang();
+  }
+
+  async function bootDynamicData() {
+    try {
+      const cfg = await (await fetch('/api/public/config')).json();
+      if (cfg.site_name) {
+        siteName.textContent = cfg.site_name;
+        footBrand.textContent = cfg.site_name;
+      }
+      if (cfg.logo_url) {
+        siteLogo.src = cfg.logo_url;
+        siteLogo.style.display = 'block';
+        defaultLogo.style.display = 'none';
+      }
+      if (cfg.github_url) {
+        navGithub.href = cfg.github_url;
+        heroGithub.href = cfg.github_url;
+        footGithub.href = cfg.github_url;
+        const rel = cfg.github_url.replace(/\/+$/, '') + '/actions';
+        dlWin.href = rel; dlUbu.href = rel; dlKali.href = rel; dlAnd.href = rel;
+      }
+      if (cfg.contact_email) {
+        footContact.href = 'mailto:' + cfg.contact_email;
+        footContact.textContent = cfg.contact_email;
+      }
+
+      const plans = await (await fetch('/api/plans')).json();
+      pricingGrid.innerHTML = plans.map(p => `
+        <div class="price-card ${p.id === 'pro_monthly' ? 'featured' : ''}">
+          <h3>${p.name}</h3>
+          <div class="price-amount tabular">${p.price_xof === 0 ? (LANG === 'fr' ? 'Gratuit' : 'Free') : p.price_xof.toLocaleString('fr-FR') + ' FCFA'} ${p.duration_days ? `<span class="price-unit">/ ${p.duration_days} j</span>` : ''}</div>
+          <p style="font-size:13.5px;color:var(--muted);flex:1">${p.description}</p>
+          <a href="/account" class="btn ${p.id === 'pro_monthly' ? 'btn-primary' : 'btn-outline'}" style="justify-content:center">
+            ${p.price_xof === 0 ? (LANG === 'fr' ? 'Commencer gratuitement' : 'Start Free') : (LANG === 'fr' ? 'Choisir avec Nelsius Pay' : 'Subscribe via Nelsius Pay')}
+          </a>
+        </div>`).join('');
+    } catch {}
+  }
+
+  applyLang();
+  bootDynamicData();
+</script>
+</body>
+</html>

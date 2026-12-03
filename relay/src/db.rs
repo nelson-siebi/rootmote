@@ -179,17 +179,20 @@ impl Database {
             )?;
         }
 
-        // Seed default settings (Nelsius Pay, Ads, SMTP)
+        // Seed default settings (Nelsius Pay, Notideus Email, Branding, Ads — 100% admin-configurable)
         let defaults = [
+            ("site_name", "RootMote"),
+            ("logo_url", ""),
+            ("contact_email", "contact@rootmote.app"),
+            ("github_url", "https://github.com/nelson-siebi/rootmote"),
             ("nelsius_api_url", "https://api.nelsiuspay.com/v1"),
             ("nelsius_api_key", ""),
             ("nelsius_webhook_secret", ""),
+            ("notideus_api_url", "https://api.notideus.com/v1"),
+            ("notideus_api_key", ""),
+            ("notideus_from_email", "no-reply@rootmote.app"),
             ("ads_enabled", "true"),
             ("ads_banner_text", "Passez a RootMote Pro (2 000 FCFA/mois) : zero pub & priorite Internet."),
-            ("smtp_host", ""),
-            ("smtp_port", "587"),
-            ("smtp_user", ""),
-            ("smtp_from", "no-reply@rootmote.app"),
         ];
         for (k, v) in defaults {
             conn.execute(

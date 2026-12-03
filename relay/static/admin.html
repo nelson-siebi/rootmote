@@ -293,17 +293,27 @@
         </div>
       </section>
 
-      <!-- Emails & Ads -->
+      <!-- Emails, Branding & Ads -->
       <section id="tab-emails" class="section">
-        <h2>Emails & Publicités (Plan Gratuit)</h2>
-        <p class="sub">Configurez les bannières du plan Gratuit, votre SMTP et envoyez des campagnes promos.</p>
+        <h2>Marque, Emails (Notideus) &amp; Publicités</h2>
+        <p class="sub">Aucune clé ni coordonnée en dur : configurez votre logo, contact, Notideus et pubs du plan Gratuit ici.</p>
         <div class="panel">
+          <div class="row">
+            <div class="field"><label>Nom du site</label><input id="sSiteName" placeholder="RootMote" /></div>
+            <div class="field"><label>URL du Logo (PNG/JPG/SVG)</label><input id="sLogoUrl" placeholder="https://.../logo.png" /></div>
+            <div class="field"><label>Email de contact public</label><input id="sContact" placeholder="contact@rootmote.app" /></div>
+            <div class="field"><label>URL Dépôt GitHub</label><input id="sGithub" placeholder="https://github.com/nelson-siebi/rootmote" /></div>
+          </div>
+          <div class="row">
+            <div class="field"><label>URL API Notideus (Emails)</label><input id="sNotiUrl" placeholder="https://api.notideus.com/v1" /></div>
+            <div class="field"><label>Clé API Notideus</label><input id="sNotiKey" type="password" /></div>
+            <div class="field"><label>Expéditeur Notideus</label><input id="sNotiFrom" placeholder="no-reply@rootmote.app" /></div>
+          </div>
           <div class="row">
             <div class="field"><label>Pubs plan Gratuit (true / false)</label><input id="sAdsOn" /></div>
             <div class="field"><label>Message / Offre bannière</label><input id="sAdsTxt" /></div>
-            <div class="field"><label>Serveur SMTP</label><input id="sSmtp" placeholder="smtp.brevo.com" /></div>
           </div>
-          <button class="btn" onclick="saveSettings()">Sauvegarder réglages</button>
+          <button class="btn" onclick="saveSettings()">Sauvegarder la configuration</button>
         </div>
         <div class="panel">
           <h3 style="font-size:15px;margin-bottom:10px">Envoyer un email / promo</h3>
@@ -403,12 +413,18 @@
       </tr>`).join('');
 
     const st = await api('/api/admin/settings');
+    sSiteName.value = st.site_name || 'RootMote';
+    sLogoUrl.value = st.logo_url || '';
+    sContact.value = st.contact_email || '';
+    sGithub.value = st.github_url || '';
     sNelsiusUrl.value = st.nelsius_api_url || '';
     sNelsiusKey.value = st.nelsius_api_key || '';
     sNelsiusSec.value = st.nelsius_webhook_secret || '';
+    sNotiUrl.value = st.notideus_api_url || '';
+    sNotiKey.value = st.notideus_api_key || '';
+    sNotiFrom.value = st.notideus_from_email || '';
     sAdsOn.value = st.ads_enabled || 'true';
     sAdsTxt.value = st.ads_banner_text || '';
-    sSmtp.value = st.smtp_host || '';
   }
 
   async function setPlan(id, plan) {
@@ -449,12 +465,18 @@
     await api('/api/admin/settings', {
       method: 'PUT',
       body: JSON.stringify({
+        site_name: sSiteName.value,
+        logo_url: sLogoUrl.value,
+        contact_email: sContact.value,
+        github_url: sGithub.value,
         nelsius_api_url: sNelsiusUrl.value,
         nelsius_api_key: sNelsiusKey.value,
         nelsius_webhook_secret: sNelsiusSec.value,
+        notideus_api_url: sNotiUrl.value,
+        notideus_api_key: sNotiKey.value,
+        notideus_from_email: sNotiFrom.value,
         ads_enabled: sAdsOn.value,
-        ads_banner_text: sAdsTxt.value,
-        smtp_host: sSmtp.value
+        ads_banner_text: sAdsTxt.value
       })
     });
     alert('Paramètres enregistrés !');

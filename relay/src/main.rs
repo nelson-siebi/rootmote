@@ -17,6 +17,8 @@ use tower_http::cors::{Any, CorsLayer};
 use tracing::info;
 use tunnel::TunnelRegistry;
 
+const INDEX_HTML: &str = include_str!("../static/index.html");
+const ACCOUNT_HTML: &str = include_str!("../static/account.html");
 const ADMIN_HTML: &str = include_str!("../static/admin.html");
 
 #[derive(Parser, Debug)]
@@ -151,7 +153,22 @@ async fn main() -> anyhow::Result<()> {
                 Json(serde_json::json!({ "status": "ok", "service": "rootmote-relay" }))
             }),
         )
+        .route("/", get(|| async { Html(INDEX_HTML) }))
+        .route("/account", get(|| async { Html(ACCOUNT_HTML) }))
         .route("/admin", get(|| async { Html(ADMIN_HTML) }))
+        .route(
+            "/robots.txt",
+            get(|| async { "User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: /sitemap.xml\n" }),
+        )
+        .route(
+            "/sitemap.xml",
+            get(|| async {
+                (
+                    [(axum::http::header::CONTENT_TYPE, "application/xml; charset=utf-8")],
+                    r#"<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>/</loc></url><url><loc>/account</loc></url></urlset>"#,
+                )
+            }),
+        )
         // Public config & plans (used by Mobile app for pricing & free-tier ads)
         .route("/api/public/config", get(public_config))
         .route("/api/plans", get(public_plans))
@@ -227,10 +244,16 @@ fn require_admin(headers: &HeaderMap, st: &AppState) -> Result<db::UserRecord, A
 async fn public_config(State(st): State<AppState>) -> Json<serde_json::Value> {
     let settings = st.db.get_settings().unwrap_or_default();
     Json(serde_json::json!({
+        "site_name": settings.get("site_name").cloned().unwrap_or_else(|| "RootMote".into()),
+        "logo_url": settings.get("logo_url").cloned().unwrap_or_default(),
+        "contact_email": settings.get("contact_email").cloned().unwrap_or_else(|| "contact@rootmote.app".into()),
+        "github_url": settings.get("github_url").cloned().unwrap_or_else(|| "https://github.com/nelson-siebi/rootmote".into()),
         "ads_enabled": settings.get("ads_enabled").map(|v| v == "true").unwrap_or(true),
         "ads_banner_text": settings.get("ads_banner_text").cloned().unwrap_or_default(),
         "currency": "XOF",
-        "payment_provider": "Nelsius Pay"
+        "payment_provider": "Nelsius Pay",
+        "email_provider": "Notideus",
+        "publisher": "Nelsius Studio Ltd."
     }))
 }
 

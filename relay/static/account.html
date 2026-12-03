@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RootMote — Mon Compte & Abonnement Pro</title>
+  <style>
+    :root { --bg:#0b0d11; --surf:#131720; --raised:#1a202c; --border:#263042; --txt:#f3f6fb; --mut:#94a3b8; --sig:#00e599; --sigd:#0c3125; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); min-height:100vh; padding:28px 18px; }
+    .wrap { max-width:780px; margin:0 auto; }
+    header { display:flex; justify-content:space-between; align-items:center; padding-bottom:18px; border-bottom:1px solid var(--border); margin-bottom:26px; }
+    a { color:var(--sig); text-decoration:none; font-size:14px; }
+    .panel { background:var(--surf); border:1px solid var(--border); border-radius:14px; padding:22px; margin-bottom:18px; }
+    h1 { font-size:20px; font-weight:800; }
+    h2 { font-size:16px; font-weight:700; margin-bottom:12px; }
+    .sub { font-size:13px; color:var(--mut); margin-bottom:16px; }
+    label { display:block; font-size:12px; color:var(--mut); margin-bottom:5px; }
+    input, select { width:100%; background:var(--bg); color:var(--txt); border:1px solid var(--border); border-radius:9px; padding:10px 12px; font-size:14px; margin-bottom:12px; }
+    .btn { background:var(--sig); color:#051b13; border:none; border-radius:9px; padding:10px 16px; font-weight:700; cursor:pointer; font-size:13.5px; }
+    .btn.sec { background:var(--raised); color:var(--txt); border:1px solid var(--border); }
+    .tabs { display:flex; gap:8px; margin-bottom:16px; }
+    .tabs button { flex:1; padding:9px; border-radius:9px; border:1px solid var(--border); background:var(--bg); color:var(--mut); font-weight:600; cursor:pointer; }
+    .tabs button.active { background:var(--raised); color:var(--txt); border-color:var(--sig); }
+    .err { color:#fca5a5; font-size:13px; margin-top:8px; }
+    .dev { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid rgba(38,48,66,0.55); font-size:13.5px; }
+    .dev:last-child { border-bottom:none; }
+    .badge { padding:3px 9px; border-radius:99px; font-size:11px; font-weight:700; background:var(--sigd); color:var(--sig); }
+    .code { font-family:monospace; font-size:12px; background:var(--bg); padding:10px; border-radius:8px; border:1px solid var(--border); word-break:break-all; color:var(--sig); margin:10px 0; }
+    footer { margin-top:32px; text-align:center; font-size:12.5px; color:var(--mut); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>RootMote · Espace Membre</h1>
+    <a href="/">← Retour au site</a>
+  </header>
+
+  <div id="authBox" class="panel">
+    <div class="tabs">
+      <button id="tLogin" class="active" onclick="setMode(false)">Connexion</button>
+      <button id="tReg" onclick="setMode(true)">Inscription</button>
+    </div>
+    <div id="nameWrap" style="display:none"><label>Nom d’affichage</label><input id="uName" placeholder="Ex: Nelson" /></div>
+    <label>Adresse email</label><input id="uEmail" type="email" placeholder="vous@exemple.com" />
+    <label>Mot de passe</label><input id="uPass" type="password" />
+    <button class="btn" style="width:100%" onclick="submitAuth()">Continuer</button>
+    <div id="authErr" class="err"></div>
+  </div>
+
+  <div id="memberBox" style="display:none">
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+        <div>
+          <h2 id="mName" style="margin-bottom:2px"></h2>
+          <div id="mEmail" class="sub" style="margin-bottom:0"></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span id="mPlan" class="badge">FREE</span>
+          <button class="btn sec" onclick="logout()">Déconnexion</button>
+        </div>
+      </div>
+      <div class="code" id="pcCmd"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Mes PC liés (Accès Internet)</h2>
+      <div id="devList" class="sub">Chargement...</div>
+    </div>
+
+    <div class="panel">
+      <h2>Passer à RootMote Pro (Nelsius Pay)</h2>
+      <p class="sub">Connexion Internet prioritaire et zéro publicité.</p>
+      <label>Choisir un plan</label><select id="planSel"></select>
+      <label>Code promo (optionnel)</label><input id="promoIn" placeholder="Ex: LAUNCH25" />
+      <button class="btn" onclick="startPay()">Payer avec Nelsius Pay</button>
+      <div id="payMsg" style="margin-top:10px;font-size:13px;color:var(--sig)"></div>
+    </div>
+  </div>
+
+  <footer>RootMote · Créé par <strong>Nelsius Studio Ltd.</strong> · Open Source MIT</footer>
+</div>
+
+<script>
+  let IS_REG = false;
+  let TOKEN = localStorage.getItem('rm_user_token') || '';
+
+  function setMode(reg) {
+    IS_REG = reg;
+    nameWrap.style.display = reg ? 'block' : 'none';
+    tLogin.classList.toggle('active', !reg);
+    tReg.classList.toggle('active', reg);
+  }
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, {
+      ...opts,
+      headers: { 'Content-Type': 'application/json', ...(TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {}) }
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    if (!res.ok) throw new Error((data && data.error) || 'Erreur ' + res.status);
+    return data;
+  }
+
+  async function submitAuth() {
+    authErr.textContent = '';
+    try {
+      const path = IS_REG ? '/api/auth/register' : '/api/auth/login';
+      const body = IS_REG
+        ? { email: uEmail.value, password: uPass.value, display_name: uName.value || 'Utilisateur' }
+        : { email: uEmail.value, password: uPass.value };
+      const res = await api(path, { method: 'POST', body: JSON.stringify(body) });
+      TOKEN = res.token;
+      localStorage.setItem('rm_user_token', TOKEN);
+      bootMember();
+    } catch (e) {
+      authErr.textContent = e.message;
+    }
+  }
+
+  async function bootMember() {
+    try {
+      const user = await api('/api/auth/me');
+      authBox.style.display = 'none';
+      memberBox.style.display = 'block';
+      mName.textContent = user.display_name;
+      mEmail.textContent = user.email;
+      mPlan.textContent = user.plan.toUpperCase();
+      pcCmd.textContent = `rootmote-server --cloud-url ${location.origin} --cloud-token ${TOKEN}`;
+
+      const devs = await api('/api/devices');
+      devList.innerHTML = devs.length === 0
+        ? 'Aucun PC lié. Copiez la commande ci-dessus sur votre PC Windows, Ubuntu ou Kali.'
+        : devs.map(d => `<div class="dev"><span><b>${d.name}</b> (${d.os})</span><span class="badge">${d.online ? 'En ligne' : 'Hors ligne'}</span></div>`).join('');
+
+      const plans = (await api('/api/plans')).filter(p => p.price_xof > 0);
+      planSel.innerHTML = plans.map(p => `<option value="${p.id}">${p.name} — ${p.price_xof.toLocaleString('fr-FR')} FCFA / ${p.duration_days} j</option>`).join('');
+    } catch {
+      TOKEN = '';
+      localStorage.removeItem('rm_user_token');
+    }
+  }
+
+  async function startPay() {
+    payMsg.textContent = '';
+    try {
+      const r = await api('/api/billing/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ plan_id: planSel.value, promo_code: promoIn.value || null })
+      });
+      payMsg.innerHTML = `Transaction <b>${r.tx_ref}</b> (${r.amount_xof.toLocaleString('fr-FR')} FCFA) prête — <a href="${r.checkout_url}" target="_blank">Ouvrir Nelsius Pay →</a>`;
+    } catch (e) {
+      payMsg.textContent = e.message;
+    }
+  }
+
+  function logout() { localStorage.removeItem('rm_user_token'); location.reload(); }
+  if (TOKEN) bootMember();
+</script>
+</body>
+</html>
