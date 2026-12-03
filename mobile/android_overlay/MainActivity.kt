@@ -378,8 +378,13 @@ class MainActivity : FlutterActivity() {
         val handler = Handler(ht.looper)
 
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val proj = mpm.getMediaProjection(resultCode, data)
+        val proj = mpm.getMediaProjection(resultCode, data) ?: return
         mediaProjection = proj
+        proj.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                stopScreenCapture()
+            }
+        }, handler)
 
         val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
         imageReader = reader
