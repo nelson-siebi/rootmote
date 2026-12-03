@@ -17,10 +17,19 @@ jobs:
         run: |
           cargo test
           cargo build --release
+      - name: Build Windows Installer (RootMote-Setup.exe)
+        run: |
+          if (Get-Command iscc -ErrorAction SilentlyContinue) {
+            iscc installer\RootMote.iss
+          } elseif (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") {
+            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\RootMote.iss
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: rootmote-server-windows
-          path: server/target/release/rootmote-server.exe
+          path: |
+            server/target/release/rootmote-server.exe
+            installer/output/RootMote-Setup.exe
 
   server-linux:
     runs-on: ubuntu-latest

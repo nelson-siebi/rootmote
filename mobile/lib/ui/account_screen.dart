@@ -82,7 +82,104 @@ class _AccountScreenState extends State<AccountScreen> {
     );
     if (saved == true) {
       await widget.cloud.setCloudUrl(_urlCtrl.text);
+      await widget.cloud.fetchPublicConfigAndPlans();
     }
+  }
+
+  Future<void> _openUpgradeSheet() async {
+    await widget.cloud.fetchPublicConfigAndPlans();
+    if (!mounted) return;
+    final promoCtrl = TextEditingController();
+    final paidPlans = widget.cloud.plans.where((p) => p.priceXof > 0).toList();
+    String selectedPlanId = paidPlans.isNotEmpty ? paidPlans.first.id : 'pro_monthly';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: RootMoteTokens.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            18,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'RootMote Pro · Nelsius Pay',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Zéro publicité et priorité de connexion sur le relais Internet.',
+                style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              if (paidPlans.isEmpty)
+                const Text('Pro Mensuel : 2 000 FCFA / 30 jours')
+              else
+                ...paidPlans.map(
+                  (p) => RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    value: p.id,
+                    groupValue: selectedPlanId,
+                    title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Text(
+                      '${p.priceXof} FCFA · ${p.durationDays} jours',
+                      style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal, fontSize: 12),
+                    ),
+                    onChanged: (v) => setModal(() => selectedPlanId = v ?? selectedPlanId),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: promoCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Code promo (optionnel)',
+                  hintText: 'Ex: LAUNCH25',
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () async {
+                    final res = await widget.cloud.startNelsiusCheckout(
+                      planId: selectedPlanId,
+                      promoCode: promoCtrl.text,
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (res != null && mounted) {
+                      final url = (res['checkout_url'] ?? '').toString();
+                      await Clipboard.setData(ClipboardData(text: url));
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Commande ${res['tx_ref']} (${res['amount_xof']} FCFA) créée — lien Nelsius Pay copié !',
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.bolt_rounded, size: 18),
+                  label: const Text('Payer avec Nelsius Pay'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    promoCtrl.dispose();
   }
 
   @override
@@ -258,9 +355,59 @@ class _AccountScreenState extends State<AccountScreen> {
                   icon: const Icon(Icons.copy_rounded, size: 17),
                   label: const Text('Copier la commande de liaison PC'),
                 ),
+                const SizedBox(height: 10),
+                if (!cloud.isPro)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _openUpgradeSheet,
+                      icon: const Icon(Icons.workspace_premium_rounded, size: 18),
+                      label: const Text('Passer en Pro (Nelsius Pay)'),
+                    ),
+                  )
+                else
+                  const Row(
+                    children: [
+                      Icon(Icons.verified_rounded, size: 16, color: RootMoteTokens.signal),
+                      SizedBox(width: 6),
+                      Text(
+                        'Abonnement Pro actif · Connexion Internet prioritaire',
+                        style: TextStyle(fontSize: 12, color: RootMoteTokens.signal),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),
+
+          if (cloud.adsEnabled) ...[
+            const SizedBox(height: 14),
+            InkWell(
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+              onTap: _openUpgradeSheet,
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: RootMoteTokens.surfaceRaised,
+                  borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+                  border: Border.all(color: RootMoteTokens.border),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.campaign_rounded, size: 18, color: RootMoteTokens.amber),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        cloud.adsBannerText,
+                        style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded, size: 18, color: RootMoteTokens.textMuted),
+                  ],
+                ),
+              ),
+            ),
+          ],
 
           const SizedBox(height: 20),
 

@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RootMote — Administration</title>
+  <style>
+    :root {
+      --bg: #0c0e12;
+      --surface: #141820;
+      --raised: #1c222d;
+      --border: #283142;
+      --text: #f2f5fa;
+      --muted: #94a3b8;
+      --signal: #00e599;
+      --signal-dim: #0d3327;
+      --amber: #f59e0b;
+      --danger: #ef4444;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+    a { color: var(--signal); text-decoration: none; }
+
+    /* Auth Gate */
+    #authView {
+      max-width: 400px;
+      margin: 10vh auto;
+      padding: 28px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+    }
+    #authView h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 6px; }
+    #authView p { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+
+    /* App Shell */
+    #appView { display: none; min-height: 100vh; grid-template-columns: 230px 1fr; }
+    aside {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .brand {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      padding: 4px 10px 18px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--signal); display: inline-block; }
+    nav button {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 9px 12px;
+      border-radius: 9px;
+      font-size: 13.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    nav button:hover { color: var(--text); background: var(--raised); }
+    nav button.active {
+      color: var(--signal);
+      background: var(--signal-dim);
+      border-color: rgba(0, 229, 153, 0.35);
+      font-weight: 600;
+    }
+    .aside-footer { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border); }
+
+    main { padding: 28px 32px; max-width: 1180px; width: 100%; }
+    h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 6px; }
+    .sub { font-size: 13px; color: var(--muted); margin-bottom: 22px; }
+
+    /* Stats Strip (clean hairline, zero decorative fluff) */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .stat-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .stat-val { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+
+    /* Surfaces & Tables */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 18px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 12px;
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    td { padding: 11px 10px; border-bottom: 1px solid rgba(40, 49, 66, 0.55); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--raised);
+      color: var(--muted);
+    }
+    .badge.pro { background: var(--signal-dim); color: var(--signal); border-color: rgba(0,229,153,0.4); }
+    .badge.danger { background: #3a161a; color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+
+    /* Form Controls */
+    .field { margin-bottom: 12px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    input, select, textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 12px;
+      font-size: 13.5px;
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--signal); }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .btn {
+      background: var(--signal);
+      color: #061b14;
+      border: none;
+      border-radius: 9px;
+      padding: 9px 16px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn.secondary {
+      background: var(--raised);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+    .btn.small { padding: 5px 10px; font-size: 12px; }
+    .btn.danger { background: #3a161a; color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+    .section { display: none; }
+    .section.active { display: block; }
+    .err { color: #fca5a5; font-size: 12.5px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+
+  <div id="authView">
+    <h1>RootMote Admin</h1>
+    <p>Connectez-vous avec votre compte administrateur pour gérer les utilisateurs, tarifs, promos et Nelsius Pay.</p>
+    <div class="field"><label>Email</label><input id="loginEmail" type="email" placeholder="admin@rootmote.app" /></div>
+    <div class="field"><label>Mot de passe</label><input id="loginPass" type="password" /></div>
+    <button class="btn" style="width:100%" onclick="doLogin()">Connexion Administrateur</button>
+    <div id="authErr" class="err"></div>
+  </div>
+
+  <div id="appView">
+    <aside>
+      <div class="brand"><span class="dot"></span> RootMote Admin</div>
+      <nav>
+        <button class="active" onclick="showTab('overview', this)">Vue d’ensemble</button>
+        <button onclick="showTab('users', this)">Utilisateurs</button>
+        <button onclick="showTab('plans', this)">Tarifs & Offres</button>
+        <button onclick="showTab('promos', this)">Codes Promo</button>
+        <button onclick="showTab('payments', this)">Nelsius Pay</button>
+        <button onclick="showTab('emails', this)">Emails & Pubs</button>
+      </nav>
+      <div class="aside-footer">
+        <button class="btn secondary" style="width:100%" onclick="logout()">Déconnexion</button>
+      </div>
+    </aside>
+
+    <main>
+      <!-- Overview -->
+      <section id="tab-overview" class="section active">
+        <h2>Vue d’ensemble</h2>
+        <p class="sub">État en temps réel de votre serveur RootMote Cloud (empreinte RAM &lt; 30 Mo).</p>
+        <div class="stats">
+          <div class="stat"><div class="stat-label">Utilisateurs</div><div id="kUsers" class="stat-val tabular">—</div></div>
+          <div class="stat"><div class="stat-label">Abonnés Pro</div><div id="kPro" class="stat-val tabular" style="color:var(--signal)">—</div></div>
+          <div class="stat"><div class="stat-label">Revenus confirmés</div><div id="kRev" class="stat-val tabular">—</div></div>
+          <div class="stat"><div class="stat-label">PC en ligne (Relais)</div><div id="kOnline" class="stat-val tabular">—</div></div>
+        </div>
+      </section>
+
+      <!-- Users -->
+      <section id="tab-users" class="section">
+        <h2>Utilisateurs</h2>
+        <p class="sub">Gérez les abonnements Gratuit / Pro et les accès.</p>
+        <div class="panel">
+          <table>
+            <thead><tr><th>Nom</th><th>Email</th><th>Rôle</th><th>Plan</th><th>Actions</th></tr></thead>
+            <tbody id="usersBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Plans -->
+      <section id="tab-plans" class="section">
+        <h2>Tarifs & Plans d’abonnement</h2>
+        <p class="sub">Configurez vos prix en FCFA (ex. 2 000 FCFA/mois) — appliqués en direct dans l’app mobile.</p>
+        <div class="panel">
+          <div class="row">
+            <div class="field"><label>Identifiant (ex: pro_monthly)</label><input id="pId" value="pro_monthly" /></div>
+            <div class="field"><label>Nom affiché</label><input id="pName" value="Pro Mensuel" /></div>
+            <div class="field"><label>Prix (FCFA)</label><input id="pPrice" type="number" value="2000" /></div>
+            <div class="field"><label>Durée (jours)</label><input id="pDays" type="number" value="30" /></div>
+          </div>
+          <div class="field"><label>Description</label><input id="pDesc" value="Zéro publicité, priorité connexion Internet, transfert & écran HD." /></div>
+          <button class="btn" onclick="savePlan()">Enregistrer le tarif</button>
+        </div>
+        <div class="panel">
+          <table>
+            <thead><tr><th>ID</th><th>Nom</th><th>Prix</th><th>Durée</th><th>Description</th></tr></thead>
+            <tbody id="plansBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Promos -->
+      <section id="tab-promos" class="section">
+        <h2>Promotions & Codes Promo</h2>
+        <p class="sub">Créez des réductions en pourcentage ou montant fixe FCFA.</p>
+        <div class="panel">
+          <div class="row">
+            <div class="field"><label>Code (ex: LAUNCH25)</label><input id="prCode" placeholder="LAUNCH25" /></div>
+            <div class="field"><label>Type</label>
+              <select id="prType"><option value="percent">Pourcentage (%)</option><option value="fixed">Montant fixe (FCFA)</option></select>
+            </div>
+            <div class="field"><label>Valeur</label><input id="prVal" type="number" value="20" /></div>
+            <div class="field"><label>Max utilisations (0 = illimité)</label><input id="prMax" type="number" value="100" /></div>
+          </div>
+          <button class="btn" onclick="savePromo()">Créer / Mettre à jour le code</button>
+        </div>
+        <div class="panel">
+          <table>
+            <thead><tr><th>Code</th><th>Réduction</th><th>Utilisations</th><th>Statut</th></tr></thead>
+            <tbody id="promosBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Payments & Nelsius Pay -->
+      <section id="tab-payments" class="section">
+        <h2>Paiements Nelsius Pay</h2>
+        <p class="sub">Configuration API Nelsius Pay et suivi des abonnements.</p>
+        <div class="panel">
+          <div class="row">
+            <div class="field"><label>URL API Nelsius Pay</label><input id="sNelsiusUrl" /></div>
+            <div class="field"><label>Clé API Nelsius Pay</label><input id="sNelsiusKey" type="password" /></div>
+            <div class="field"><label>Secret Webhook (x-nelsius-signature)</label><input id="sNelsiusSec" type="password" /></div>
+          </div>
+          <button class="btn" onclick="saveSettings()">Enregistrer Nelsius Pay</button>
+        </div>
+        <div class="panel">
+          <table>
+            <thead><tr><th>Réf</th><th>Utilisateur</th><th>Plan</th><th>Montant</th><th>Statut</th><th>Action</th></tr></thead>
+            <tbody id="payBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Emails & Ads -->
+      <section id="tab-emails" class="section">
+        <h2>Emails & Publicités (Plan Gratuit)</h2>
+        <p class="sub">Configurez les bannières du plan Gratuit, votre SMTP et envoyez des campagnes promos.</p>
+        <div class="panel">
+          <div class="row">
+            <div class="field"><label>Pubs plan Gratuit (true / false)</label><input id="sAdsOn" /></div>
+            <div class="field"><label>Message / Offre bannière</label><input id="sAdsTxt" /></div>
+            <div class="field"><label>Serveur SMTP</label><input id="sSmtp" placeholder="smtp.brevo.com" /></div>
+          </div>
+          <button class="btn" onclick="saveSettings()">Sauvegarder réglages</button>
+        </div>
+        <div class="panel">
+          <h3 style="font-size:15px;margin-bottom:10px">Envoyer un email / promo</h3>
+          <div class="row">
+            <div class="field"><label>Cible</label>
+              <select id="emAud"><option value="all">Tous les utilisateurs</option><option value="free">Plan Gratuit uniquement</option><option value="pro">Abonnés Pro uniquement</option></select>
+            </div>
+            <div class="field"><label>Sujet</label><input id="emSub" placeholder="Offre spéciale RootMote Pro -25%" /></div>
+          </div>
+          <div class="field"><label>Contenu</label><textarea id="emBody" rows="3" placeholder="Utilisez le code LAUNCH25..."></textarea></div>
+          <button class="btn" onclick="sendBroadcast()">Envoyer la campagne</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+<script>
+  let TOKEN = localStorage.getItem('rm_admin_token') || '';
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, {
+      ...opts,
+      headers: { 'Content-Type': 'application/json', ...(TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {}), ...(opts.headers || {}) }
+    });
+    if (res.status === 204) return null;
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    if (!res.ok) throw new Error((data && data.error) || 'Erreur ' + res.status);
+    return data;
+  }
+
+  async function doLogin() {
+    document.getElementById('authErr').textContent = '';
+    try {
+      const res = await api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: loginEmail.value, password: loginPass.value })
+      });
+      if (res.user.role !== 'admin') throw new Error('Ce compte n’est pas administrateur.');
+      TOKEN = res.token;
+      localStorage.setItem('rm_admin_token', TOKEN);
+      bootApp();
+    } catch (e) {
+      document.getElementById('authErr').textContent = e.message;
+    }
+  }
+
+  function logout() {
+    localStorage.removeItem('rm_admin_token');
+    location.reload();
+  }
+
+  function showTab(name, btn) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-' + name).classList.add('active');
+    btn.classList.add('active');
+    refreshAll();
+  }
+
+  async function refreshAll() {
+    const ov = await api('/api/admin/overview');
+    kUsers.textContent = ov.total_users;
+    kPro.textContent = ov.pro_users;
+    kRev.textContent = ov.revenue_xof.toLocaleString('fr-FR') + ' FCFA';
+    kOnline.textContent = ov.online_pcs;
+
+    const users = await api('/api/admin/users');
+    usersBody.innerHTML = users.map(u => `
+      <tr>
+        <td>${u.display_name}</td>
+        <td class="tabular">${u.email}</td>
+        <td><span class="badge">${u.role}</span></td>
+        <td><span class="badge ${u.plan === 'pro' ? 'pro' : ''}">${u.plan.toUpperCase()}</span></td>
+        <td>
+          <button class="btn small secondary" onclick="setPlan('${u.id}','${u.plan === 'pro' ? 'free' : 'pro'}')">${u.plan === 'pro' ? 'Passer Gratuit' : 'Activer Pro 30j'}</button>
+          <button class="btn small danger" onclick="toggleBan('${u.id}',${!u.banned})">${u.banned ? 'Débannir' : 'Bannir'}</button>
+        </td>
+      </tr>`).join('');
+
+    const plans = await api('/api/plans');
+    plansBody.innerHTML = plans.map(p => `
+      <tr><td class="tabular">${p.id}</td><td>${p.name}</td><td class="tabular">${p.price_xof.toLocaleString('fr-FR')} FCFA</td><td class="tabular">${p.duration_days} j</td><td>${p.description}</td></tr>`).join('');
+
+    const promos = await api('/api/admin/promos');
+    promosBody.innerHTML = promos.map(pr => `
+      <tr><td class="tabular"><b>${pr.code}</b></td><td class="tabular">-${pr.value}${pr.discount_type === 'percent' ? '%' : ' FCFA'}</td><td class="tabular">${pr.used_count} / ${pr.max_uses || '∞'}</td><td><span class="badge pro">${pr.active ? 'Actif' : 'Inactif'}</span></td></tr>`).join('');
+
+    const pays = await api('/api/admin/payments');
+    payBody.innerHTML = pays.map(p => `
+      <tr>
+        <td class="tabular">${p.tx_ref}</td><td>${p.user_email}</td><td>${p.plan_id}</td>
+        <td class="tabular">${p.amount_xof.toLocaleString('fr-FR')} FCFA</td>
+        <td><span class="badge ${p.status === 'paid' ? 'pro' : ''}">${p.status}</span></td>
+        <td>${p.status !== 'paid' ? `<button class="btn small" onclick="confirmPay('${p.tx_ref}')">Valider</button>` : '✓'}</td>
+      </tr>`).join('');
+
+    const st = await api('/api/admin/settings');
+    sNelsiusUrl.value = st.nelsius_api_url || '';
+    sNelsiusKey.value = st.nelsius_api_key || '';
+    sNelsiusSec.value = st.nelsius_webhook_secret || '';
+    sAdsOn.value = st.ads_enabled || 'true';
+    sAdsTxt.value = st.ads_banner_text || '';
+    sSmtp.value = st.smtp_host || '';
+  }
+
+  async function setPlan(id, plan) {
+    await api('/api/admin/users/' + id, { method: 'PUT', body: JSON.stringify({ plan, plan_days: plan === 'pro' ? 30 : 0 }) });
+    refreshAll();
+  }
+  async function toggleBan(id, banned) {
+    await api('/api/admin/users/' + id, { method: 'PUT', body: JSON.stringify({ banned }) });
+    refreshAll();
+  }
+  async function savePlan() {
+    await api('/api/admin/plans', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: pId.value, name: pName.value, price_xof: Number(pPrice.value),
+        duration_days: Number(pDays.value), description: pDesc.value,
+        priority: Number(pPrice.value) > 0, no_ads: Number(pPrice.value) > 0, active: true
+      })
+    });
+    refreshAll();
+  }
+  async function savePromo() {
+    await api('/api/admin/promos', {
+      method: 'POST',
+      body: JSON.stringify({
+        code: prCode.value.toUpperCase(), discount_type: prType.value, value: Number(prVal.value),
+        max_uses: Number(prMax.value), used_count: 0, expires_at: 0, active: true
+      })
+    });
+    prCode.value = '';
+    refreshAll();
+  }
+  async function confirmPay(txRef) {
+    await api('/api/admin/payments/' + txRef + '/confirm', { method: 'POST' });
+    refreshAll();
+  }
+  async function saveSettings() {
+    await api('/api/admin/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        nelsius_api_url: sNelsiusUrl.value,
+        nelsius_api_key: sNelsiusKey.value,
+        nelsius_webhook_secret: sNelsiusSec.value,
+        ads_enabled: sAdsOn.value,
+        ads_banner_text: sAdsTxt.value,
+        smtp_host: sSmtp.value
+      })
+    });
+    alert('Paramètres enregistrés !');
+  }
+  async function sendBroadcast() {
+    const r = await api('/api/admin/emails/broadcast', {
+      method: 'POST',
+      body: JSON.stringify({ audience: emAud.value, subject: emSub.value, body: emBody.value })
+    });
+    alert('Campagne mise en file pour ' + r.queued + ' utilisateur(s).');
+  }
+
+  async function bootApp() {
+    try {
+      await api('/api/admin/overview');
+      authView.style.display = 'none';
+      appView.style.display = 'grid';
+      refreshAll();
+    } catch {
+      TOKEN = '';
+      localStorage.removeItem('rm_admin_token');
+    }
+  }
+  if (TOKEN) bootApp();
+</script>
+</body>
+</html>

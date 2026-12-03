@@ -47,6 +47,14 @@ pub struct Config {
     /// Stable device ID for Internet pairing (defaults to PC name)
     #[arg(long, env = "ROOTMOTE_DEVICE_ID")]
     pub device_id: Option<String>,
+
+    /// Run silently in the background (0% idle CPU, ideal for OS startup)
+    #[arg(long, default_value_t = false)]
+    pub silent: bool,
+
+    /// Local PC Desktop Dashboard HTTP port
+    #[arg(long, default_value_t = 9879)]
+    pub ui_port: u16,
 }
 
 impl Config {

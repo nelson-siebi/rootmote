@@ -2,6 +2,7 @@ mod config;
 mod input;
 mod protocol;
 mod transport;
+mod web_ui;
 
 use anyhow::Result;
 use clap::Parser;
@@ -52,26 +53,47 @@ async fn main() -> Result<()> {
         pc_name.replace(' ', "_")
     );
 
-    println!("\n========================================================");
-    println!("  RootMote Server v{} ({})", env!("CARGO_PKG_VERSION"), std::env::consts::OS);
-    println!("========================================================");
-    println!("  PC Name   : {pc_name}");
-    println!("  Wi-Fi IP  : {local_ip} (TCP: {} / UDP: {})", cfg.tcp_port, cfg.udp_port);
-    println!("  PIN Code  : {pin}");
-    println!("  Gamepad   : {}", if caps & protocol::CAP_GAMEPAD != 0 { "Active (Xbox 360)" } else { "Fallback (Mouse/KB only)" });
-    println!("  USB Mode  : {}", if cfg.no_usb { "Disabled" } else { "Auto ADB Reverse" });
-    println!("  Bluetooth : {}", if cfg.no_bluetooth { "RFCOMM Ch.4" } else { "RFCOMM Ch.4 (Auto)" });
-    println!("--------------------------------------------------------");
-    if let Ok(code) = QrCode::new(pairing_uri.as_bytes()) {
-        let image = code
-            .render::<unicode::Dense1x2>()
-            .dark_color(unicode::Dense1x2::Light)
-            .light_color(unicode::Dense1x2::Dark)
-            .build();
-        println!("{image}");
+    if !cfg.silent {
+        println!("\n========================================================");
+        println!("  RootMote Server v{} ({})", env!("CARGO_PKG_VERSION"), std::env::consts::OS);
+        println!("========================================================");
+        println!("  PC Name   : {pc_name}");
+        println!("  Wi-Fi IP  : {local_ip} (TCP: {} / UDP: {})", cfg.tcp_port, cfg.udp_port);
+        println!("  PC UI     : http://127.0.0.1:{}", cfg.ui_port);
+        println!("  PIN Code  : {pin}");
+        println!("  Gamepad   : {}", if caps & protocol::CAP_GAMEPAD != 0 { "Active (Xbox 360)" } else { "Universal Mode (Driverless 4P)" });
+        println!("  USB Mode  : {}", if cfg.no_usb { "Disabled" } else { "Auto ADB Reverse" });
+        println!("  Bluetooth : {}", if cfg.no_bluetooth { "Disabled" } else { "RFCOMM (Auto)" });
+        println!("--------------------------------------------------------");
+        if let Ok(code) = QrCode::new(pairing_uri.as_bytes()) {
+            let image = code
+                .render::<unicode::Dense1x2>()
+                .dark_color(unicode::Dense1x2::Light)
+                .light_color(unicode::Dense1x2::Dark)
+                .build();
+            println!("{image}");
+        }
+        println!("  URI: {pairing_uri}");
+        println!("========================================================\n");
     }
-    println!("  URI: {pairing_uri}");
-    println!("========================================================\n");
+
+    // Spawn lightweight local PC Desktop Interface (http://127.0.0.1:9879)
+    {
+        let ui_info = web_ui::DashboardInfo {
+            pc_name: pc_name.clone(),
+            local_ip: local_ip.clone(),
+            tcp_port: cfg.tcp_port,
+            udp_port: cfg.udp_port,
+            pin,
+            pairing_uri: pairing_uri.clone(),
+            gamepad_active: caps & protocol::CAP_GAMEPAD != 0,
+            cloud_enabled: cfg.cloud_url.is_some() && cfg.cloud_token.is_some(),
+        };
+        let ui_port = cfg.ui_port;
+        tokio::spawn(async move {
+            web_ui::run_desktop_ui(ui_port, ui_info).await;
+        });
+    }
 
     let _mdns = if !cfg.no_mdns {
         transport::lan::start_mdns_advertiser(&pc_name, &local_ip, cfg.tcp_port, cfg.udp_port)

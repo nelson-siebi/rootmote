@@ -3,6 +3,30 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+class PricingPlan {
+  final String id;
+  final String name;
+  final int priceXof;
+  final int durationDays;
+  final String description;
+
+  const PricingPlan({
+    required this.id,
+    required this.name,
+    required this.priceXof,
+    required this.durationDays,
+    required this.description,
+  });
+
+  factory PricingPlan.fromJson(Map<String, dynamic> j) => PricingPlan(
+        id: (j['id'] ?? '').toString(),
+        name: (j['name'] ?? '').toString(),
+        priceXof: (j['price_xof'] as num?)?.toInt() ?? 0,
+        durationDays: (j['duration_days'] as num?)?.toInt() ?? 30,
+        description: (j['description'] ?? '').toString(),
+      );
+}
+
 class CloudDevice {
   final String id;
   final String name;
@@ -34,18 +58,27 @@ class CloudService extends ChangeNotifier {
   String? _token;
   String? _email;
   String? _displayName;
+  String _plan = 'free';
+  bool _adsEnabled = true;
+  String _adsBannerText = 'Passez a RootMote Pro (2 000 FCFA/mois) : zero pub & priorite Internet.';
   bool _busy = false;
   String? _error;
   List<CloudDevice> _devices = [];
+  List<PricingPlan> _plans = [];
 
   String get cloudUrl => _cloudUrl;
   String? get token => _token;
   String? get email => _email;
   String? get displayName => _displayName;
+  String get plan => _plan;
+  bool get isPro => _plan == 'pro';
+  bool get adsEnabled => _adsEnabled && !isPro;
+  String get adsBannerText => _adsBannerText;
   bool get isLoggedIn => _token != null && _token!.isNotEmpty;
   bool get isBusy => _busy;
   String? get error => _error;
   List<CloudDevice> get devices => _devices;
+  List<PricingPlan> get plans => _plans;
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -54,9 +87,69 @@ class CloudService extends ChangeNotifier {
     _email = prefs.getString(_kEmail);
     _displayName = prefs.getString(_kName);
     notifyListeners();
+    await fetchPublicConfigAndPlans();
     if (isLoggedIn) {
       await fetchDevices();
     }
+  }
+
+  Future<void> fetchPublicConfigAndPlans() async {
+    try {
+      final cfgRes = await http
+          .get(Uri.parse('$_cloudUrl/api/public/config'))
+          .timeout(const Duration(seconds: 5));
+      if (cfgRes.statusCode == 200) {
+        final j = jsonDecode(cfgRes.body) as Map<String, dynamic>;
+        _adsEnabled = j['ads_enabled'] == true;
+        final txt = (j['ads_banner_text'] ?? '').toString();
+        if (txt.isNotEmpty) _adsBannerText = txt;
+      }
+      final pRes = await http
+          .get(Uri.parse('$_cloudUrl/api/plans'))
+          .timeout(const Duration(seconds: 5));
+      if (pRes.statusCode == 200) {
+        final raw = jsonDecode(pRes.body) as List<dynamic>;
+        _plans = raw.map((e) => PricingPlan.fromJson(e as Map<String, dynamic>)).toList();
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>?> startNelsiusCheckout({
+    required String planId,
+    String? promoCode,
+  }) async {
+    if (!isLoggedIn) return null;
+    _busy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$_cloudUrl/api/billing/checkout'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $_token',
+            },
+            body: jsonEncode({
+              'plan_id': planId,
+              if (promoCode != null && promoCode.trim().isNotEmpty) 'promo_code': promoCode.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      _busy = false;
+      if (res.statusCode == 200) {
+        notifyListeners();
+        return data;
+      }
+      _error = (data['error'] ?? 'Erreur Nelsius Pay').toString();
+    } catch (e) {
+      _busy = false;
+      _error = 'Impossible de contacter Nelsius Pay : $e';
+    }
+    notifyListeners();
+    return null;
   }
 
   Future<void> setCloudUrl(String url) async {
@@ -111,6 +204,7 @@ class CloudService extends ChangeNotifier {
         _token = data['token'] as String;
         _email = (user['email'] ?? '').toString();
         _displayName = (user['display_name'] ?? '').toString();
+        _plan = (user['plan'] ?? 'free').toString();
 
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_kToken, _token!);

@@ -5,19 +5,26 @@ mod tunnel;
 use axum::{
     extract::{Path, Query, State, WebSocketUpgrade},
     http::{HeaderMap, StatusCode},
-    response::IntoResponse,
-    routing::{delete, get, post},
+    response::{Html, IntoResponse},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use clap::Parser;
-use db::Database;
+use db::{Database, PricingPlan, PromoCode};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use tower_http::cors::{Any, CorsLayer};
 use tracing::info;
 use tunnel::TunnelRegistry;
 
+const ADMIN_HTML: &str = include_str!("../static/admin.html");
+
 #[derive(Parser, Debug)]
-#[command(name = "rootmote-relay", version, about = "RootMote Cloud Auth & Tunnel Server")]
+#[command(
+    name = "rootmote-relay",
+    version,
+    about = "RootMote Commercial Cloud Auth, Admin, Nelsius Pay & Tunnel Server"
+)]
 struct Args {
     #[arg(long, env = "ROOTMOTE_BIND", default_value = "0.0.0.0:8090")]
     bind: String,
@@ -25,8 +32,15 @@ struct Args {
     #[arg(long, env = "ROOTMOTE_DB", default_value = "rootmote.db")]
     db_path: String,
 
-    #[arg(long, env = "ROOTMOTE_JWT_SECRET", default_value = "change-me-in-production-rootmote")]
+    #[arg(
+        long,
+        env = "ROOTMOTE_JWT_SECRET",
+        default_value = "change-me-in-production-rootmote"
+    )]
     jwt_secret: String,
+
+    #[arg(long, env = "ROOTMOTE_ADMIN_EMAIL")]
+    admin_email: Option<String>,
 }
 
 #[derive(Clone)]
@@ -34,6 +48,7 @@ struct AppState {
     db: Database,
     tunnels: TunnelRegistry,
     jwt_secret: String,
+    admin_email: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +88,43 @@ struct ClientWsQuery {
     token: String,
 }
 
+#[derive(Deserialize)]
+struct CheckoutReq {
+    plan_id: String,
+    promo_code: Option<String>,
+}
+
+#[derive(Serialize)]
+struct CheckoutRes {
+    tx_ref: String,
+    amount_xof: i64,
+    currency: String,
+    provider: String,
+    checkout_url: String,
+    discount_applied: i64,
+}
+
+#[derive(Deserialize)]
+struct NelsiusWebhookReq {
+    tx_ref: String,
+    status: String,
+}
+
+#[derive(Deserialize)]
+struct AdminUpdateUserReq {
+    plan: Option<String>,
+    plan_days: Option<i64>,
+    role: Option<String>,
+    banned: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct BroadcastEmailReq {
+    audience: String, // "all" | "free" | "pro"
+    subject: String,
+    body: String,
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -88,157 +140,171 @@ async fn main() -> anyhow::Result<()> {
         db,
         tunnels: TunnelRegistry::default(),
         jwt_secret: args.jwt_secret,
+        admin_email: args.admin_email,
     };
 
     let app = Router::new()
-        .route("/health", get(|| async { Json(serde_json::json!({ "status": "ok", "service": "rootmote-relay" })) }))
+        // Health & Embedded Web Admin Console (zero extra Node server!)
+        .route(
+            "/health",
+            get(|| async {
+                Json(serde_json::json!({ "status": "ok", "service": "rootmote-relay" }))
+            }),
+        )
+        .route("/admin", get(|| async { Html(ADMIN_HTML) }))
+        // Public config & plans (used by Mobile app for pricing & free-tier ads)
+        .route("/api/public/config", get(public_config))
+        .route("/api/plans", get(public_plans))
+        // Auth
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))
         .route("/api/auth/me", get(me))
+        // User devices
         .route("/api/devices", get(list_devices))
         .route("/api/devices/:id", delete(delete_device))
+        // Billing & Nelsius Pay
+        .route("/api/billing/checkout", post(billing_checkout))
+        .route("/api/webhooks/nelsius-pay", post(nelsius_webhook))
+        // Admin APIs (protected by role == 'admin')
+        .route("/api/admin/overview", get(admin_overview))
+        .route("/api/admin/users", get(admin_users))
+        .route("/api/admin/users/:id", put(admin_update_user))
+        .route("/api/admin/plans", post(admin_upsert_plan))
+        .route("/api/admin/promos", get(admin_list_promos).post(admin_upsert_promo))
+        .route("/api/admin/payments", get(admin_list_payments))
+        .route("/api/admin/payments/:tx_ref/confirm", post(admin_manual_confirm_payment))
+        .route("/api/admin/settings", get(admin_get_settings).put(admin_update_settings))
+        .route("/api/admin/emails", get(admin_email_logs))
+        .route("/api/admin/emails/broadcast", post(admin_broadcast_email))
+        // Internet Binary Tunnels
         .route("/ws/pc", get(ws_pc))
         .route("/ws/client/:device_id", get(ws_client))
         .layer(CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(&args.bind).await?;
-    info!("RootMote Cloud Relay listening on http://{}", args.bind);
+    info!("RootMote Cloud Relay & Admin Console listening on http://{}/admin", args.bind);
     axum::serve(listener, app).await?;
     Ok(())
 }
 
-fn extract_bearer(headers: &HeaderMap, secret: &str) -> Result<auth::Claims, (StatusCode, Json<ErrRes>)> {
+type ApiErr = (StatusCode, Json<ErrRes>);
+
+fn err(code: StatusCode, msg: impl Into<String>) -> ApiErr {
+    (code, Json(ErrRes { error: msg.into() }))
+}
+
+fn extract_user(headers: &HeaderMap, st: &AppState) -> Result<db::UserRecord, ApiErr> {
     let auth_hdr = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     let token = auth_hdr.strip_prefix("Bearer ").unwrap_or("");
     if token.is_empty() {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            Json(ErrRes {
-                error: "Token manquant".into(),
-            }),
-        ));
+        return Err(err(StatusCode::UNAUTHORIZED, "Token manquant"));
     }
-    auth::verify_jwt(token, secret).map_err(|_| {
-        (
-            StatusCode::UNAUTHORIZED,
-            Json(ErrRes {
-                error: "Session expirée ou invalide".into(),
-            }),
-        )
-    })
+    let claims = auth::verify_jwt(token, &st.jwt_secret)
+        .map_err(|_| err(StatusCode::UNAUTHORIZED, "Session expirée ou invalide"))?;
+    let user = st
+        .db
+        .find_user_by_id(&claims.sub)
+        .unwrap_or(None)
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "Compte introuvable"))?;
+    if user.banned {
+        return Err(err(StatusCode::FORBIDDEN, "Compte suspendu"));
+    }
+    Ok(user)
+}
+
+fn require_admin(headers: &HeaderMap, st: &AppState) -> Result<db::UserRecord, ApiErr> {
+    let user = extract_user(headers, st)?;
+    if user.role != "admin" {
+        return Err(err(StatusCode::FORBIDDEN, "Accès administrateur requis"));
+    }
+    Ok(user)
+}
+
+async fn public_config(State(st): State<AppState>) -> Json<serde_json::Value> {
+    let settings = st.db.get_settings().unwrap_or_default();
+    Json(serde_json::json!({
+        "ads_enabled": settings.get("ads_enabled").map(|v| v == "true").unwrap_or(true),
+        "ads_banner_text": settings.get("ads_banner_text").cloned().unwrap_or_default(),
+        "currency": "XOF",
+        "payment_provider": "Nelsius Pay"
+    }))
+}
+
+async fn public_plans(State(st): State<AppState>) -> Json<Vec<PricingPlan>> {
+    let plans = st
+        .db
+        .list_plans()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| p.active)
+        .collect();
+    Json(plans)
 }
 
 async fn register(
     State(st): State<AppState>,
     Json(req): Json<RegisterReq>,
-) -> Result<Json<AuthRes>, (StatusCode, Json<ErrRes>)> {
+) -> Result<Json<AuthRes>, ApiErr> {
     if !req.email.contains('@') || req.password.len() < 6 {
-        return Err((
+        return Err(err(
             StatusCode::BAD_REQUEST,
-            Json(ErrRes {
-                error: "Email invalide ou mot de passe < 6 caractères".into(),
-            }),
+            "Email invalide ou mot de passe < 6 caractères",
         ));
     }
     if st.db.find_user_by_email(&req.email).unwrap_or(None).is_some() {
-        return Err((
-            StatusCode::CONFLICT,
-            Json(ErrRes {
-                error: "Un compte existe déjà avec cet email".into(),
-            }),
-        ));
+        return Err(err(StatusCode::CONFLICT, "Un compte existe déjà avec cet email"));
     }
-
-    let hash = auth::hash_password(&req.password).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrRes { error: e.to_string() }),
-        )
-    })?;
+    let force_admin = st
+        .admin_email
+        .as_deref()
+        .map(|a| a.eq_ignore_ascii_case(req.email.trim()))
+        .unwrap_or(false);
+    let hash = auth::hash_password(&req.password)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let user = st
         .db
-        .create_user(&req.email, &req.display_name, &hash)
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrRes { error: e.to_string() }),
-            )
-        })?;
-    let token = auth::create_jwt(&user.id, &user.email, &st.jwt_secret).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrRes { error: e.to_string() }),
-        )
-    })?;
-
+        .create_user(&req.email, &req.display_name, &hash, force_admin)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let _ = st.db.log_email(&user.email, "Bienvenue sur RootMote", "queued");
+    let token = auth::create_jwt(&user.id, &user.email, &st.jwt_secret)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(AuthRes { token, user }))
 }
 
 async fn login(
     State(st): State<AppState>,
     Json(req): Json<LoginReq>,
-) -> Result<Json<AuthRes>, (StatusCode, Json<ErrRes>)> {
+) -> Result<Json<AuthRes>, ApiErr> {
     let user = st
         .db
         .find_user_by_email(&req.email)
         .unwrap_or(None)
-        .ok_or_else(|| {
-            (
-                StatusCode::UNAUTHORIZED,
-                Json(ErrRes {
-                    error: "Identifiants incorrects".into(),
-                }),
-            )
-        })?;
-
-    if !auth::verify_password(&req.password, &user.password_hash) {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            Json(ErrRes {
-                error: "Identifiants incorrects".into(),
-            }),
-        ));
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "Identifiants incorrects"))?;
+    if user.banned {
+        return Err(err(StatusCode::FORBIDDEN, "Ce compte a été suspendu"));
     }
-
-    let token = auth::create_jwt(&user.id, &user.email, &st.jwt_secret).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrRes { error: e.to_string() }),
-        )
-    })?;
+    if !auth::verify_password(&req.password, &user.password_hash) {
+        return Err(err(StatusCode::UNAUTHORIZED, "Identifiants incorrects"));
+    }
+    let token = auth::create_jwt(&user.id, &user.email, &st.jwt_secret)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(AuthRes { token, user }))
 }
 
-async fn me(
-    State(st): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Json<db::UserRecord>, (StatusCode, Json<ErrRes>)> {
-    let claims = extract_bearer(&headers, &st.jwt_secret)?;
-    let user = st
-        .db
-        .find_user_by_id(&claims.sub)
-        .unwrap_or(None)
-        .ok_or_else(|| {
-            (
-                StatusCode::NOT_FOUND,
-                Json(ErrRes {
-                    error: "Utilisateur introuvable".into(),
-                }),
-            )
-        })?;
-    Ok(Json(user))
+async fn me(State(st): State<AppState>, headers: HeaderMap) -> Result<Json<db::UserRecord>, ApiErr> {
+    Ok(Json(extract_user(&headers, &st)?))
 }
 
 async fn list_devices(
     State(st): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<Vec<db::DeviceRecord>>, (StatusCode, Json<ErrRes>)> {
-    let claims = extract_bearer(&headers, &st.jwt_secret)?;
-    let mut devices = st.db.list_devices(&claims.sub).unwrap_or_default();
+) -> Result<Json<Vec<db::DeviceRecord>>, ApiErr> {
+    let user = extract_user(&headers, &st)?;
+    let mut devices = st.db.list_devices(&user.id).unwrap_or_default();
     for dev in &mut devices {
         dev.online = st.tunnels.is_online(&dev.id).await;
     }
@@ -249,10 +315,250 @@ async fn delete_device(
     State(st): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-) -> Result<StatusCode, (StatusCode, Json<ErrRes>)> {
-    let claims = extract_bearer(&headers, &st.jwt_secret)?;
-    let _ = st.db.delete_device(&claims.sub, &id);
+) -> Result<StatusCode, ApiErr> {
+    let user = extract_user(&headers, &st)?;
+    let _ = st.db.delete_device(&user.id, &id);
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn billing_checkout(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CheckoutReq>,
+) -> Result<Json<CheckoutRes>, ApiErr> {
+    let user = extract_user(&headers, &st)?;
+    let plan = st
+        .db
+        .list_plans()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|p| p.id == req.plan_id && p.active)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "Offre introuvable"))?;
+
+    let mut final_amount = plan.price_xof;
+    let mut discount = 0i64;
+    let mut valid_code = None;
+
+    if let Some(ref raw_code) = req.promo_code {
+        if !raw_code.trim().is_empty() {
+            let promo = st
+                .db
+                .find_valid_promo(raw_code)
+                .unwrap_or(None)
+                .ok_or_else(|| err(StatusCode::BAD_REQUEST, "Code promo invalide ou expiré"))?;
+            discount = if promo.discount_type == "percent" {
+                (plan.price_xof * promo.value) / 100
+            } else {
+                promo.value
+            };
+            final_amount = (plan.price_xof - discount).max(0);
+            valid_code = Some(promo.code);
+        }
+    }
+
+    let (_, tx_ref) = st
+        .db
+        .create_payment(&user.id, &plan.id, final_amount, valid_code.as_deref())
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let settings = st.db.get_settings().unwrap_or_default();
+    let base_url = settings
+        .get("nelsius_api_url")
+        .cloned()
+        .unwrap_or_else(|| "https://api.nelsiuspay.com/v1".into());
+    let checkout_url = format!(
+        "{}/checkout?ref={}&amount={}&currency=XOF&email={}",
+        base_url.trim_end_matches('/'),
+        tx_ref,
+        final_amount,
+        user.email
+    );
+
+    Ok(Json(CheckoutRes {
+        tx_ref,
+        amount_xof: final_amount,
+        currency: "XOF".into(),
+        provider: "Nelsius Pay".into(),
+        checkout_url,
+        discount_applied: discount,
+    }))
+}
+
+async fn nelsius_webhook(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<NelsiusWebhookReq>,
+) -> Result<StatusCode, ApiErr> {
+    let settings = st.db.get_settings().unwrap_or_default();
+    let expected_secret = settings.get("nelsius_webhook_secret").cloned().unwrap_or_default();
+    if !expected_secret.is_empty() {
+        let provided = headers
+            .get("x-nelsius-signature")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if provided != expected_secret {
+            return Err(err(StatusCode::UNAUTHORIZED, "Signature webhook invalide"));
+        }
+    }
+
+    if req.status.eq_ignore_ascii_case("paid") || req.status.eq_ignore_ascii_case("success") {
+        if let Ok(Some((user_id, _))) = st.db.confirm_payment(&req.tx_ref) {
+            if let Ok(Some(u)) = st.db.find_user_by_id(&user_id) {
+                let _ = st
+                    .db
+                    .log_email(&u.email, "Abonnement RootMote Pro activé (Nelsius Pay)", "queued");
+            }
+        }
+    }
+    Ok(StatusCode::OK)
+}
+
+async fn admin_overview(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    let users = st.db.list_all_users().unwrap_or_default();
+    let payments = st.db.list_payments().unwrap_or_default();
+    let pro_users = users.iter().filter(|u| u.is_pro_active()).count();
+    let revenue_xof: i64 = payments
+        .iter()
+        .filter(|p| p.status == "paid")
+        .map(|p| p.amount_xof)
+        .sum();
+    let online_pcs = st.tunnels.online_count().await;
+
+    Ok(Json(serde_json::json!({
+        "total_users": users.len(),
+        "pro_users": pro_users,
+        "free_users": users.len().saturating_sub(pro_users),
+        "revenue_xof": revenue_xof,
+        "online_pcs": online_pcs,
+    })))
+}
+
+async fn admin_users(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<db::UserRecord>>, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    Ok(Json(st.db.list_all_users().unwrap_or_default()))
+}
+
+async fn admin_update_user(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(req): Json<AdminUpdateUserReq>,
+) -> Result<StatusCode, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    let exp = req.plan_days.map(|d| db::unix_now() + d * 86_400);
+    st.db
+        .update_user_admin(&id, req.plan.as_deref(), exp, req.role.as_deref(), req.banned)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
+async fn admin_upsert_plan(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(plan): Json<PricingPlan>,
+) -> Result<StatusCode, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    st.db
+        .upsert_plan(&plan)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
+async fn admin_list_promos(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<PromoCode>>, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    Ok(Json(st.db.list_promos().unwrap_or_default()))
+}
+
+async fn admin_upsert_promo(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(promo): Json<PromoCode>,
+) -> Result<StatusCode, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    st.db
+        .upsert_promo(&promo)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
+async fn admin_list_payments(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<db::PaymentRecord>>, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    Ok(Json(st.db.list_payments().unwrap_or_default()))
+}
+
+async fn admin_manual_confirm_payment(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(tx_ref): Path<String>,
+) -> Result<StatusCode, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    let _ = st.db.confirm_payment(&tx_ref);
+    Ok(StatusCode::OK)
+}
+
+async fn admin_get_settings(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<HashMap<String, String>>, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    Ok(Json(st.db.get_settings().unwrap_or_default()))
+}
+
+async fn admin_update_settings(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(map): Json<HashMap<String, String>>,
+) -> Result<StatusCode, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    for (k, v) in map {
+        let _ = st.db.set_setting(&k, &v);
+    }
+    Ok(StatusCode::OK)
+}
+
+async fn admin_email_logs(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<db::EmailLog>>, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    Ok(Json(st.db.list_email_logs().unwrap_or_default()))
+}
+
+async fn admin_broadcast_email(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<BroadcastEmailReq>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    let users = st.db.list_all_users().unwrap_or_default();
+    let targets: Vec<_> = users
+        .into_iter()
+        .filter(|u| match req.audience.as_str() {
+            "pro" => u.is_pro_active(),
+            "free" => !u.is_pro_active(),
+            _ => true,
+        })
+        .collect();
+
+    let count = targets.len();
+    for u in targets {
+        let _ = st.db.log_email(&u.email, &req.subject, "sent_queued");
+    }
+    let _ = &req.body;
+    Ok(Json(serde_json::json!({ "queued": count })))
 }
 
 async fn ws_pc(
@@ -263,10 +569,16 @@ async fn ws_pc(
     let Ok(claims) = auth::verify_jwt(&q.token, &st.jwt_secret) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
+    let is_pro = st
+        .db
+        .find_user_by_id(&claims.sub)
+        .unwrap_or(None)
+        .map(|u| u.is_pro_active())
+        .unwrap_or(false);
     let os = q.os.unwrap_or_else(|| "unknown".into());
     let _ = st.db.upsert_device(&q.device_id, &claims.sub, &q.name, &os);
     let tunnels = st.tunnels.clone();
-    ws.on_upgrade(move |socket| tunnels.register_pc(q.device_id, claims.sub, socket))
+    ws.on_upgrade(move |socket| tunnels.register_pc(q.device_id, claims.sub, is_pro, socket))
 }
 
 async fn ws_client(

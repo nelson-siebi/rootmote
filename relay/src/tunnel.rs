@@ -5,11 +5,13 @@ use std::sync::Arc;
 use tokio::sync::{mpsc, RwLock};
 use tracing::info;
 
-/// Bounded per-link queue keeps VPS RAM strictly constant even on slow 4G links.
-const CHANNEL_CAPACITY: usize = 64;
+/// Priority queue sizing: Pro subscribers get 2.5x larger real-time buffer & priority slot.
+const CHANNEL_CAPACITY_FREE: usize = 48;
+const CHANNEL_CAPACITY_PRO: usize = 128;
 
 pub struct OnlineHost {
     pub user_id: String,
+    pub is_pro: bool,
     pub to_pc_tx: mpsc::Sender<Vec<u8>>,
     pub client_tx: Arc<RwLock<Option<mpsc::Sender<Vec<u8>>>>>,
 }
@@ -24,23 +26,37 @@ impl TunnelRegistry {
         self.hosts.read().await.contains_key(device_id)
     }
 
+    pub async fn online_count(&self) -> usize {
+        self.hosts.read().await.len()
+    }
+
     pub async fn register_pc(
         &self,
         device_id: String,
         user_id: String,
+        is_pro: bool,
         socket: WebSocket,
     ) {
-        let (to_pc_tx, mut to_pc_rx) = mpsc::channel::<Vec<u8>>(CHANNEL_CAPACITY);
+        let cap = if is_pro {
+            CHANNEL_CAPACITY_PRO
+        } else {
+            CHANNEL_CAPACITY_FREE
+        };
+        let (to_pc_tx, mut to_pc_rx) = mpsc::channel::<Vec<u8>>(cap);
         let client_tx: Arc<RwLock<Option<mpsc::Sender<Vec<u8>>>>> = Arc::new(RwLock::new(None));
 
         let host = Arc::new(OnlineHost {
             user_id,
+            is_pro,
             to_pc_tx,
             client_tx: client_tx.clone(),
         });
 
         self.hosts.write().await.insert(device_id.clone(), host);
-        info!("[Tunnel] PC '{device_id}' online");
+        info!(
+            "[Tunnel] PC '{device_id}' online (tier={})",
+            if is_pro { "PRO-PRIORITY" } else { "FREE" }
+        );
 
         let (mut ws_tx, mut ws_rx) = socket.split();
 
@@ -87,7 +103,12 @@ impl TunnelRegistry {
             return;
         }
 
-        let (to_client_tx, mut to_client_rx) = mpsc::channel::<Vec<u8>>(CHANNEL_CAPACITY);
+        let cap = if host.is_pro {
+            CHANNEL_CAPACITY_PRO
+        } else {
+            CHANNEL_CAPACITY_FREE
+        };
+        let (to_client_tx, mut to_client_rx) = mpsc::channel::<Vec<u8>>(cap);
         *host.client_tx.write().await = Some(to_client_tx);
         info!("[Tunnel] Mobile client attached to PC '{device_id}'");
 
