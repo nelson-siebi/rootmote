@@ -38,6 +38,7 @@ async fn main() -> Result<()> {
         pin,
         udp_port: cfg.udp_port,
         input: Arc::new(Mutex::new(engine)),
+        peer_slots: Arc::new(Mutex::new(std::collections::HashMap::new())),
         rumble_tx,
     };
 

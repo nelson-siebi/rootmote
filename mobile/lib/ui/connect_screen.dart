@@ -431,13 +431,83 @@ class _QrScannerPage extends StatefulWidget {
 }
 
 class _QrScannerPageState extends State<_QrScannerPage> {
+  final MobileScannerController _controller = MobileScannerController(
+    detectionSpeed: DetectionSpeed.noDuplicates,
+    formats: const [BarcodeFormat.qrCode],
+    autoStart: true,
+  );
   bool _handled = false;
+  bool _torchOn = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _retryCamera() async {
+    try {
+      await _controller.stop();
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (mounted) {
+      await _controller.start();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Scanner le QR Code du PC')),
+      appBar: AppBar(
+        title: const Text('Scanner le QR Code du PC'),
+        actions: [
+          IconButton(
+            tooltip: 'Lampe torche',
+            icon: Icon(_torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded),
+            onPressed: () {
+              setState(() => _torchOn = !_torchOn);
+              _controller.toggleTorch();
+            },
+          ),
+          IconButton(
+            tooltip: 'Redémarrer la caméra',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: _retryCamera,
+          ),
+        ],
+      ),
       body: MobileScanner(
+        controller: _controller,
+        errorBuilder: (context, error, child) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.videocam_off_rounded, size: 48, color: RootMoteTokens.danger),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Caméra non initialisée',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Après avoir autorisé la caméra, appuyez sur Réessayer.\n(${error.errorCode.name})',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: _retryCamera,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Réessayer la caméra'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
         onDetect: (capture) {
           if (_handled) return;
           for (final barcode in capture.barcodes) {

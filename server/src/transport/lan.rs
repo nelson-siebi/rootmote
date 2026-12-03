@@ -20,7 +20,7 @@ pub async fn run_tcp_server(port: u16, state: SharedState) -> Result<()> {
             format!("WiFi/{addr}")
         };
         tokio::spawn(async move {
-            let _ = handle_framed_stream(socket, label, st).await;
+            let _ = handle_framed_stream(socket, label, Some(addr.ip()), st).await;
         });
     }
 }
@@ -40,8 +40,14 @@ pub async fn run_udp_server(port: u16, state: SharedState) -> Result<()> {
                 let _ = socket.send_to(&out, peer).await;
             }
             Ok(msg) => {
+                let slot = state
+                    .peer_slots
+                    .lock()
+                    .ok()
+                    .and_then(|m| m.get(&peer.ip()).copied())
+                    .unwrap_or(1);
                 if let Ok(mut input) = state.input.lock() {
-                    input.handle_message(msg);
+                    input.handle_message(slot, msg);
                 }
             }
             Err(e) => {

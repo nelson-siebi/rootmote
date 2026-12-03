@@ -42,6 +42,10 @@ class RootMoteClient extends ChangeNotifier {
   String? get error => _error;
   int get pingMs => _pingMs;
   bool get hasGamepad => (_capabilities & Capabilities.gamepad) != 0;
+  int get playerSlot {
+    final s = (_capabilities >> 4) & 0x0F;
+    return s > 0 ? s : 1;
+  }
   bool get hapticsEnabled => _hapticsEnabled;
 
   set hapticsEnabled(bool v) {

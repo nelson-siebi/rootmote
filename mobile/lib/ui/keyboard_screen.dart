@@ -1,6 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/client.dart';
+import '../core/theme.dart';
+
+enum _KeyboardMode { phoneLive, pcShortcuts }
+
+class _CustomMacro {
+  final String label;
+  final String? text;
+  final List<int>? keys;
+  const _CustomMacro({required this.label, this.text, this.keys});
+}
 
 class KeyboardScreen extends StatefulWidget {
   final RootMoteClient client;
@@ -11,16 +21,62 @@ class KeyboardScreen extends StatefulWidget {
 }
 
 class _KeyboardScreenState extends State<KeyboardScreen> {
-  final _textCtrl = TextEditingController();
+  static const String _sentinel = '\u200B';
+
+  _KeyboardMode _mode = _KeyboardMode.phoneLive;
+  final _liveCtrl = TextEditingController(text: _sentinel);
+  final _liveFocus = FocusNode();
+  final _batchCtrl = TextEditingController();
+  bool _updatingLive = false;
+  String _lastSentPreview = '';
+
   bool _ctrl = false;
   bool _alt = false;
   bool _shift = false;
   bool _win = false;
 
+  final List<_CustomMacro> _macros = [
+    const _CustomMacro(label: 'Verrouiller PC', keys: [0x5B, 0x4C]),
+    const _CustomMacro(label: 'Gestionnaire tâches', keys: [0x11, 0x10, 0x1B]),
+    const _CustomMacro(label: 'Nouvel onglet', keys: [0x11, 0x54]),
+    const _CustomMacro(label: 'Fermer onglet', keys: [0x11, 0x57]),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _liveCtrl.selection = const TextSelection.collapsed(offset: 1);
+  }
+
   @override
   void dispose() {
-    _textCtrl.dispose();
+    _liveCtrl.dispose();
+    _liveFocus.dispose();
+    _batchCtrl.dispose();
     super.dispose();
+  }
+
+  void _onLiveChanged(String value) {
+    if (_updatingLive) return;
+    _updatingLive = true;
+
+    if (value.isEmpty) {
+      // Backspace pressed on Android keyboard
+      widget.client.sendKeyTap(0x08);
+      setState(() => _lastSentPreview = '⌫ Retour arrière');
+    } else {
+      final clean = value.replaceAll(_sentinel, '');
+      if (clean.isNotEmpty) {
+        widget.client.sendText(clean);
+        setState(() => _lastSentPreview = clean);
+      }
+    }
+
+    _liveCtrl.value = const TextEditingValue(
+      text: _sentinel,
+      selection: TextSelection.collapsed(offset: 1),
+    );
+    _updatingLive = false;
   }
 
   void _toggleModifier(int vk, bool current, ValueChanged<bool> setter) {
@@ -40,11 +96,64 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
     HapticFeedback.lightImpact();
   }
 
-  void _sendTextNow() {
-    final txt = _textCtrl.text;
+  void _sendBatchText() {
+    final txt = _batchCtrl.text;
     if (txt.isEmpty) return;
     widget.client.sendText(txt);
-    _textCtrl.clear();
+    _batchCtrl.clear();
+  }
+
+  Future<void> _addCustomMacroDialog() async {
+    final nameCtrl = TextEditingController();
+    final textCtrl = TextEditingController();
+    final created = await showDialog<_CustomMacro>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nouveau raccourci personnalisé'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nom du bouton',
+                hintText: 'Ex: Mon email, sudo apt...',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: textCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Texte à taper sur le PC',
+                hintText: 'Ex: sudo apt update',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (nameCtrl.text.trim().isNotEmpty && textCtrl.text.isNotEmpty) {
+                Navigator.pop(
+                  ctx,
+                  _CustomMacro(label: nameCtrl.text.trim(), text: textCtrl.text),
+                );
+              }
+            },
+            child: const Text('Ajouter'),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    textCtrl.dispose();
+    if (created != null && mounted) {
+      setState(() => _macros.add(created));
+    }
   }
 
   @override
@@ -52,36 +161,156 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        // Direct UTF-8 text input (supports French accents é, è, à, ç)
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _textCtrl,
-                decoration: const InputDecoration(
-                  hintText: 'Tapez du texte à envoyer au PC...',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                onSubmitted: (_) {
-                  _sendTextNow();
-                  widget.client.sendKeyTap(0x0D); // Enter
-                },
-              ),
+        // Keyboard Mode Selector
+        SegmentedButton<_KeyboardMode>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(
+              value: _KeyboardMode.phoneLive,
+              icon: Icon(Icons.smartphone_rounded, size: 18),
+              label: Text('Clavier Téléphone Direct'),
             ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed: _sendTextNow,
-              icon: const Icon(Icons.send_rounded, size: 18),
-              label: const Text('Envoyer'),
+            ButtonSegment(
+              value: _KeyboardMode.pcShortcuts,
+              icon: Icon(Icons.keyboard_alt_rounded, size: 18),
+              label: Text('Clavier PC & Macros'),
             ),
           ],
+          selected: {_mode},
+          onSelectionChanged: (s) => setState(() => _mode = s.first),
         ),
 
         const SizedBox(height: 14),
 
-        // Sticky Modifiers
-        const Text('Modificateurs (maintien)', style: TextStyle(fontSize: 12, color: Colors.white60)),
+        if (_mode == _KeyboardMode.phoneLive) ...[
+          // Direct Live Phone Keyboard Panel
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: RootMoteTokens.surface,
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+              border: Border.all(color: RootMoteTokens.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Frappe en direct (Gboard / Samsung)',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Chaque lettre, accent, espace ou retour arrière tapé sur votre téléphone est envoyé instantanément au PC.',
+                  style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _liveCtrl,
+                  focusNode: _liveFocus,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    hintText: 'Touchez ici pour ouvrir le clavier du téléphone...',
+                    suffixIcon: IconButton(
+                      tooltip: 'Envoyer Entrée',
+                      icon: const Icon(Icons.keyboard_return_rounded),
+                      onPressed: () => widget.client.sendKeyTap(0x0D),
+                    ),
+                  ),
+                  onChanged: _onLiveChanged,
+                  onSubmitted: (_) {
+                    widget.client.sendKeyTap(0x0D);
+                    _liveFocus.requestFocus();
+                  },
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: () => _liveFocus.requestFocus(),
+                      icon: const Icon(Icons.keyboard_rounded, size: 18),
+                      label: const Text('Ouvrir le clavier'),
+                    ),
+                    const SizedBox(width: 10),
+                    if (_lastSentPreview.isNotEmpty)
+                      Expanded(
+                        child: Text(
+                          'Envoyé : $_lastSentPreview',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: RootMoteTokens.signal,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          // Also allow sending a whole sentence / clipboard block
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _batchCtrl,
+                  decoration: const InputDecoration(
+                    hintText: 'Ou coller un texte complet à envoyer...',
+                    isDense: true,
+                  ),
+                  onSubmitted: (_) => _sendBatchText(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: _sendBatchText,
+                child: const Text('Envoyer'),
+              ),
+            ],
+          ),
+        ],
+
+        if (_mode == _KeyboardMode.pcShortcuts) ...[
+          // Custom Configurable Macros
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Raccourcis personnalisés',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _addCustomMacroDialog,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Configurer'),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _macros.map((m) {
+              return ActionChip(
+                avatar: const Icon(Icons.bolt_rounded, size: 16, color: RootMoteTokens.signal),
+                label: Text(m.label),
+                onPressed: () {
+                  HapticFeedback.lightImpact();
+                  if (m.keys != null) {
+                    _sendCombo(m.keys!);
+                  } else if (m.text != null) {
+                    widget.client.sendText(m.text!);
+                  }
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+        ],
+
+        // Sticky Modifiers (always accessible)
+        const Text('Modificateurs (maintien)', style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary)),
         const SizedBox(height: 6),
         Wrap(
           spacing: 8,
@@ -112,8 +341,8 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
 
         const SizedBox(height: 14),
 
-        // Quick shortcuts
-        const Text('Raccourcis rapides', style: TextStyle(fontSize: 12, color: Colors.white60)),
+        // Quick PC Keys
+        const Text('Touches système', style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary)),
         const SizedBox(height: 6),
         Wrap(
           spacing: 8,
@@ -140,11 +369,10 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Arrows
             Expanded(
               child: Column(
                 children: [
-                  const Text('Flèches', style: TextStyle(fontSize: 12, color: Colors.white60)),
+                  const Text('Flèches', style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary)),
                   const SizedBox(height: 6),
                   _IconKeyBtn(Icons.keyboard_arrow_up_rounded, () => widget.client.sendKeyTap(0x26)),
                   const SizedBox(height: 6),
@@ -161,11 +389,10 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                 ],
               ),
             ),
-            // Media Controls
             Expanded(
               child: Column(
                 children: [
-                  const Text('Média & Volume', style: TextStyle(fontSize: 12, color: Colors.white60)),
+                  const Text('Média & Volume', style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary)),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
@@ -188,8 +415,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
 
         const SizedBox(height: 16),
 
-        // Function keys F1-F12
-        const Text('Touches de fonction', style: TextStyle(fontSize: 12, color: Colors.white60)),
+        const Text('Touches de fonction', style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary)),
         const SizedBox(height: 6),
         Wrap(
           spacing: 6,

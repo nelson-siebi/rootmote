@@ -2,6 +2,7 @@ use crate::transport::SharedState;
 use tracing::warn;
 
 /// RootMote Bluetooth RFCOMM channel (standard SPP channel).
+#[cfg(target_os = "linux")]
 pub const BT_RFCOMM_CHANNEL: u32 = 4;
 
 /// Runs a native Bluetooth RFCOMM SPP listener (Windows Winsock AF_BTH / Linux BlueZ AF_BLUETOOTH).
@@ -14,7 +15,6 @@ pub async fn run_bluetooth_server(state: SharedState) {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::BT_RFCOMM_CHANNEL;
     use crate::protocol::Message;
     use crate::transport::SharedState;
     use std::mem::{size_of, zeroed};
@@ -79,6 +79,7 @@ mod platform {
     fn handle_bt_client(sock: SOCKET, state: SharedState) {
         info!("[Bluetooth] Client connected");
         let mut authenticated = false;
+        let mut player_slot: u8 = 0;
         let mut len_buf = [0u8; 2];
 
         loop {
@@ -102,7 +103,18 @@ mod platform {
                 }) => {
                     let valid = proto_version == crate::protocol::PROTOCOL_VERSION
                         && (pin == state.pin || pin == 0);
-                    let caps = state.input.lock().map(|i| i.capabilities()).unwrap_or(0);
+                    let caps = if valid {
+                        if let Ok(mut input) = state.input.lock() {
+                            if player_slot == 0 {
+                                player_slot = input.allocate_player();
+                            }
+                            input.capabilities_for(player_slot)
+                        } else {
+                            0
+                        }
+                    } else {
+                        0
+                    };
                     let ack = Message::HelloAck {
                         status: if valid { 0 } else { 1 },
                         udp_port: 0,
@@ -123,7 +135,7 @@ mod platform {
                 }
                 Ok(msg) if authenticated => {
                     if let Ok(mut input) = state.input.lock() {
-                        input.handle_message(msg);
+                        input.handle_message(player_slot, msg);
                     }
                 }
                 Err(e) => debug!("[Bluetooth] Decode error: {e}"),
@@ -131,6 +143,11 @@ mod platform {
             }
         }
 
+        if player_slot > 0 {
+            if let Ok(mut input) = state.input.lock() {
+                input.release_player(player_slot);
+            }
+        }
         unsafe {
             closesocket(sock);
         }
@@ -171,7 +188,6 @@ mod platform {
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::BT_RFCOMM_CHANNEL;
     use crate::protocol::Message;
     use crate::transport::SharedState;
     use std::mem::{size_of, zeroed};
@@ -242,6 +258,7 @@ mod platform {
     fn handle_bt_client(fd: i32, state: SharedState) {
         info!("[Bluetooth] Client connected");
         let mut authenticated = false;
+        let mut player_slot: u8 = 0;
         let mut len_buf = [0u8; 2];
 
         loop {
@@ -265,7 +282,18 @@ mod platform {
                 }) => {
                     let valid = proto_version == crate::protocol::PROTOCOL_VERSION
                         && (pin == state.pin || pin == 0);
-                    let caps = state.input.lock().map(|i| i.capabilities()).unwrap_or(0);
+                    let caps = if valid {
+                        if let Ok(mut input) = state.input.lock() {
+                            if player_slot == 0 {
+                                player_slot = input.allocate_player();
+                            }
+                            input.capabilities_for(player_slot)
+                        } else {
+                            0
+                        }
+                    } else {
+                        0
+                    };
                     let ack = Message::HelloAck {
                         status: if valid { 0 } else { 1 },
                         udp_port: 0,
@@ -286,7 +314,7 @@ mod platform {
                 }
                 Ok(msg) if authenticated => {
                     if let Ok(mut input) = state.input.lock() {
-                        input.handle_message(msg);
+                        input.handle_message(player_slot, msg);
                     }
                 }
                 Err(e) => debug!("[Bluetooth] Decode error: {e}"),
@@ -294,6 +322,11 @@ mod platform {
             }
         }
 
+        if player_slot > 0 {
+            if let Ok(mut input) = state.input.lock() {
+                input.release_player(player_slot);
+            }
+        }
         unsafe {
             libc::close(fd);
         }

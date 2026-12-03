@@ -15,6 +15,7 @@ mod platform {
     // ViGEmBus IOCTL codes (public Nefarius ViGEmBus ABI)
     const IOCTL_VIGEM_CHECK_VERSION: u32 = 0x002A0004;
     const IOCTL_XUSB_PLUGIN_TARGET: u32 = 0x002A0008;
+    const IOCTL_XUSB_UNPLUG_TARGET: u32 = 0x002A000C;
     const IOCTL_XUSB_SUBMIT_REPORT: u32 = 0x002A0010;
     const VIGEM_COMMON_VERSION: u32 = 0x0001;
 
@@ -30,6 +31,12 @@ mod platform {
         serial_no: u32,
         vendor_id: u16,
         product_id: u16,
+    }
+
+    #[repr(C)]
+    struct XusbUnplugTarget {
+        size: u32,
+        serial_no: u32,
     }
 
     #[repr(C)]
@@ -54,8 +61,7 @@ mod platform {
     unsafe impl Send for OsGamepad {}
 
     impl OsGamepad {
-        pub fn new(rumble_tx: broadcast::Sender<RumbleEvent>) -> Result<Self> {
-            // Try opening the ViGEmBus kernel device
+        pub fn new(player_slot: u8, rumble_tx: broadcast::Sender<RumbleEvent>) -> Result<Self> {
             let path: Vec<u16> = "\\\\.\\ViGEmBus\0".encode_utf16().collect();
             let handle = unsafe {
                 CreateFileW(
@@ -97,7 +103,7 @@ mod platform {
                 bail!("ViGEmBus version check failed");
             }
 
-            let serial_no = 1u32;
+            let serial_no = (player_slot.max(1)) as u32;
             let mut plugin = XusbPluginTarget {
                 size: std::mem::size_of::<XusbPluginTarget>() as u32,
                 serial_no,
@@ -118,10 +124,10 @@ mod platform {
             };
             if ok == 0 {
                 unsafe { CloseHandle(handle) };
-                bail!("Failed to plug in virtual Xbox 360 controller on ViGEmBus");
+                bail!("Failed to plug in virtual Xbox 360 controller for Player {serial_no}");
             }
 
-            info!("Virtual Xbox 360 Gamepad active via ViGEmBus");
+            info!("Virtual Xbox 360 Gamepad [Player {serial_no}] active via ViGEmBus");
             Ok(Self {
                 handle,
                 serial_no,
@@ -210,9 +216,25 @@ mod platform {
 
     impl Drop for OsGamepad {
         fn drop(&mut self) {
+            let mut unplug = XusbUnplugTarget {
+                size: std::mem::size_of::<XusbUnplugTarget>() as u32,
+                serial_no: self.serial_no,
+            };
+            let mut returned: u32 = 0;
             unsafe {
+                DeviceIoControl(
+                    self.handle,
+                    IOCTL_XUSB_UNPLUG_TARGET,
+                    &mut unplug as *mut _ as *mut c_void,
+                    unplug.size,
+                    std::ptr::null_mut(),
+                    0,
+                    &mut returned,
+                    std::ptr::null_mut(),
+                );
                 CloseHandle(self.handle);
             }
+            info!("Virtual Xbox 360 Gamepad [Player {}] unplugged", self.serial_no);
         }
     }
 }
@@ -231,11 +253,13 @@ mod platform {
 
     pub struct OsGamepad {
         device: VirtualDevice,
+        player_slot: u8,
         _rumble_tx: broadcast::Sender<RumbleEvent>,
     }
 
     impl OsGamepad {
-        pub fn new(rumble_tx: broadcast::Sender<RumbleEvent>) -> Result<Self> {
+        pub fn new(player_slot: u8, rumble_tx: broadcast::Sender<RumbleEvent>) -> Result<Self> {
+            let slot = player_slot.max(1);
             let mut keys = AttributeSet::<Key>::new();
             for k in [
                 Key::BTN_SOUTH,
@@ -259,7 +283,7 @@ mod platform {
 
             let device = VirtualDeviceBuilder::new()
                 .context("Failed to open /dev/uinput for virtual gamepad")?
-                .name("RootMote Xbox 360 Virtual Gamepad")
+                .name(&format!("RootMote Xbox 360 Player {slot}"))
                 .input_id(InputId::new(BusType::BUS_USB, 0x045e, 0x028e, 0x0110))
                 .with_keys(&keys)?
                 .with_absolute_axis(&UinputAbsSetup::new(AbsoluteAxisType::ABS_X, stick_info))?
@@ -275,9 +299,10 @@ mod platform {
                 .with_absolute_axis(&UinputAbsSetup::new(AbsoluteAxisType::ABS_HAT0Y, hat_info))?
                 .build()?;
 
-            info!("Virtual Xbox 360 Gamepad active via Linux /dev/uinput");
+            info!("Virtual Xbox 360 Gamepad [Player {slot}] active via Linux /dev/uinput");
             Ok(Self {
                 device,
+                player_slot: slot,
                 _rumble_tx: rumble_tx,
             })
         }
@@ -357,6 +382,12 @@ mod platform {
                 InputEvent::new(EventType::ABSOLUTE, AbsoluteAxisType::ABS_HAT0Y.0, hat_y),
             ];
             let _ = self.device.emit(&events);
+        }
+    }
+
+    impl Drop for OsGamepad {
+        fn drop(&mut self) {
+            info!("Virtual Xbox 360 Gamepad [Player {}] unplugged", self.player_slot);
         }
     }
 }
