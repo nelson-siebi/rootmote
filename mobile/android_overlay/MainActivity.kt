@@ -1,4 +1,4 @@
-package com.rootmote.app
+package com.rootmote.rootmote_mobile
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -96,7 +96,6 @@ class MainActivity : FlutterActivity() {
             val adapter = mgr?.adapter ?: return false
             val device = adapter.getRemoteDevice(address)
             val socket = try {
-                // Direct RFCOMM channel connection matching RootMote server (channel 4)
                 val method = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
                 method.invoke(device, channel) as BluetoothSocket
             } catch (_: Exception) {

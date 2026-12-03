@@ -50,11 +50,25 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - name: Test & Build Android APK
+      - name: Generate Android scaffolding & apply RootMote native bridge
         working-directory: mobile
         run: |
+          rm -rf android
           flutter create --org com.rootmote --project-name rootmote_mobile --platforms android .
+          cp android_overlay/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cp android_overlay/MainActivity.kt android/app/src/main/kotlin/com/rootmote/rootmote_mobile/MainActivity.kt
+          # Ensure minSdk >= 23 for mobile_scanner
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts
+          elif [ -f android/app/build.gradle ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle
+            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle
+          fi
+      - name: Analyze, Test & Build Android APK
+        working-directory: mobile
+        run: |
           flutter pub get
+          flutter analyze --no-fatal-infos
           flutter test
           flutter build apk --release
       - uses: actions/upload-artifact@v4
