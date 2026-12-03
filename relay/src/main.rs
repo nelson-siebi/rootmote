@@ -601,7 +601,11 @@ async fn ws_pc(
     let os = q.os.unwrap_or_else(|| "unknown".into());
     let _ = st.db.upsert_device(&q.device_id, &claims.sub, &q.name, &os);
     let tunnels = st.tunnels.clone();
-    ws.on_upgrade(move |socket| tunnels.register_pc(q.device_id, claims.sub, is_pro, socket))
+    ws.on_upgrade(move |socket| async move {
+        tunnels
+            .register_pc(q.device_id, claims.sub, is_pro, socket)
+            .await;
+    })
 }
 
 async fn ws_client(
@@ -614,5 +618,7 @@ async fn ws_client(
         return StatusCode::UNAUTHORIZED.into_response();
     };
     let tunnels = st.tunnels.clone();
-    ws.on_upgrade(move |socket| tunnels.attach_client(device_id, claims.sub, socket))
+    ws.on_upgrade(move |socket| async move {
+        tunnels.attach_client(device_id, claims.sub, socket).await;
+    })
 }
