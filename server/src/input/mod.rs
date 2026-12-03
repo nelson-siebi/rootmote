@@ -127,11 +127,14 @@ impl InputEngine {
             }
             Message::GamepadState(state) => {
                 if let Some(player) = self.players.get_mut(&player_slot) {
+                    let prev = player.last_state;
                     player.last_state = state;
                     if let Some(ref mut gp) = player.gamepad {
                         gp.update(&state);
                     } else {
-                        debug!("GamepadState [J{player_slot}] received (driver inactive)");
+                        // Driverless Universal Fallback: works on ANY PC without ViGEmBus!
+                        apply_gamepad_kb_mouse_fallback(&mut self.mouse_kb, &prev, &state);
+                        debug!("GamepadState [J{player_slot}] mapped via universal KB/Mouse mode");
                     }
                 }
             }
@@ -153,11 +156,82 @@ impl InputEngine {
                         st.ry = st.ry.saturating_add(ry);
                         if let Some(ref mut gp) = player.gamepad {
                             gp.update(&st);
+                        } else {
+                            let dx = (-gz as i32) / 10;
+                            let dy = (-gx as i32) / 10;
+                            if dx != 0 || dy != 0 {
+                                self.mouse_kb.mouse_move(dx, dy);
+                            }
                         }
                     }
                 }
             },
             _ => {}
         }
+    }
+}
+
+/// Maps virtual gamepad inputs to standard PC gaming Keyboard & Mouse events
+/// when no virtual XInput kernel driver (ViGEmBus / uinput) is installed.
+fn apply_gamepad_kb_mouse_fallback(
+    kb: &mut mouse_kb::OsMouseKb,
+    prev: &GamepadState,
+    curr: &GamepadState,
+) {
+    use crate::protocol::{gamepad_btn, MouseButton};
+
+    // Helper: emit key press/release only on state transition
+    let mut sync_key = |vk: u16, was_down: bool, is_down: bool| {
+        if was_down != is_down {
+            kb.key_event(vk, is_down);
+        }
+    };
+
+    // Left stick -> WASD (threshold 10000 / 32767)
+    const THRESH: i16 = 10_000;
+    sync_key(0x57, prev.ly > THRESH, curr.ly > THRESH); // W (Up)
+    sync_key(0x53, prev.ly < -THRESH, curr.ly < -THRESH); // S (Down)
+    sync_key(0x41, prev.lx < -THRESH, curr.lx < -THRESH); // A (Left)
+    sync_key(0x44, prev.lx > THRESH, curr.lx > THRESH); // D (Right)
+
+    // Right stick -> smooth mouse camera aiming
+    if curr.rx.abs() > 4000 || curr.ry.abs() > 4000 {
+        let dx = (curr.rx as i32) / 2200;
+        let dy = -(curr.ry as i32) / 2200;
+        if dx != 0 || dy != 0 {
+            kb.mouse_move(dx, dy);
+        }
+    }
+
+    // Triggers -> Left / Right mouse buttons
+    let prev_rt = prev.rt > 100;
+    let curr_rt = curr.rt > 100;
+    if prev_rt != curr_rt {
+        kb.mouse_button(MouseButton::Left, curr_rt);
+    }
+    let prev_lt = prev.lt > 100;
+    let curr_lt = curr.lt > 100;
+    if prev_lt != curr_lt {
+        kb.mouse_button(MouseButton::Right, curr_lt);
+    }
+
+    // Standard buttons -> PC gaming defaults
+    let mappings: &[(u16, u16)] = &[
+        (gamepad_btn::A, 0x20),          // Space (Jump)
+        (gamepad_btn::B, 0x11),          // Ctrl (Crouch)
+        (gamepad_btn::X, 0x52),          // R (Reload)
+        (gamepad_btn::Y, 0x45),          // E (Interact)
+        (gamepad_btn::LB, 0x51),         // Q
+        (gamepad_btn::RB, 0x46),         // F
+        (gamepad_btn::START, 0x1B),      // Esc (Pause)
+        (gamepad_btn::BACK, 0x09),       // Tab (Map / Score)
+        (gamepad_btn::DPAD_UP, 0x26),    // Arrow Up
+        (gamepad_btn::DPAD_DOWN, 0x28),  // Arrow Down
+        (gamepad_btn::DPAD_LEFT, 0x25),  // Arrow Left
+        (gamepad_btn::DPAD_RIGHT, 0x27), // Arrow Right
+    ];
+
+    for &(mask, vk) in mappings {
+        sync_key(vk, (prev.buttons & mask) != 0, (curr.buttons & mask) != 0);
     }
 }

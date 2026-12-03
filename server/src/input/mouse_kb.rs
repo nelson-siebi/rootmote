@@ -308,6 +308,7 @@ mod platform {
             0x26 => Some(Key::KEY_UP),
             0x27 => Some(Key::KEY_RIGHT),
             0x28 => Some(Key::KEY_DOWN),
+            0x2C => Some(Key::KEY_SYSRQ),
             0x2E => Some(Key::KEY_DELETE),
             0x5B => Some(Key::KEY_LEFTMETA),
             0x70 => Some(Key::KEY_F1),

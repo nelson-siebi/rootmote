@@ -309,13 +309,13 @@ class _GamepadScreenState extends State<GamepadScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFF2B2110),
+              color: RootMoteTokens.surface,
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
-              border: Border.all(color: RootMoteTokens.amber.withValues(alpha: 0.45)),
+              border: Border.all(color: RootMoteTokens.signal.withValues(alpha: 0.45)),
             ),
             child: const Text(
-              'Windows : installez ViGEmBus (winget install Nefarius.ViGEmBus) pour que vos jeux PC détectent les manettes J1–J4.',
-              style: TextStyle(fontSize: 12, color: Color(0xFFFDE68A)),
+              'Mode Universel actif (sans pilote : WASD, Souris, Clics, Espace). Pour une vraie manette Xbox XInput multi-joueurs J1–J4 sur Windows, installez ViGEmBus.',
+              style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
             ),
           ),
         ],
