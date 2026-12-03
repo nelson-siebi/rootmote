@@ -87,6 +87,7 @@ pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo, media: LiveMedi
         <div class="kv"><span class="k">Relais Internet Cloud</span><span class="v">{cloud_status}</span></div>
         <div class="kv"><span class="k">Manettes (J1–J4)</span><span class="v">{gp_status}</span></div>
         <div class="kv"><span class="k">Écran Mobile (Miroir)</span><span class="v"><a href="/mirror" style="color:var(--sig)">Ouvrir le miroir live →</a></span></div>
+        <div class="kv"><span class="k">Caméra Mobile (Webcam)</span><span class="v"><a href="/camera" style="color:var(--sig)">Ouvrir la webcam live →</a></span></div>
         <p class="hint">Vous pouvez fermer cette fenêtre : RootMote continue de tourner silencieusement en arrière-plan sans consommer de CPU.</p>
       </div>
     </div>
@@ -159,10 +160,29 @@ pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo, media: LiveMedi
   tick();
 </script></body></html>"##.to_string();
 
+    let camera_html = r##"<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"/><title>RootMote — Caméra Mobile Live (Webcam)</title>
+<style>
+  body{margin:0;background:#0c0e12;color:#f2f5fa;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:18px;gap:12px}
+  .bar{display:flex;gap:12px;align-items:center}
+  a{background:#141820;color:#f2f5fa;border:1px solid #283142;padding:7px 14px;border-radius:8px;text-decoration:none;font-size:13px}
+  a:hover{border-color:#00e599;color:#00e599}
+  code{background:#141820;border:1px solid #283142;padding:4px 8px;border-radius:6px;color:#00e599;font-size:12px}
+  img{max-height:80vh;max-width:95vw;border-radius:16px;border:1px solid #283142;background:#000}
+</style></head>
+<body>
+  <div class="bar">
+    <a href="/">← Tableau de bord PC</a>
+    <span>Flux OBS / VLC (MJPEG) : <code>http://127.0.0.1:9879/api/mobile_camera.mjpeg</code></span>
+  </div>
+  <img src="/api/mobile_camera.mjpeg" alt="En attente de la caméra mobile..." />
+</body></html>"##.to_string();
+
     loop {
         if let Ok((mut stream, _)) = listener.accept().await {
             let body = html.clone();
             let m_html = mirror_html.clone();
+            let c_html = camera_html.clone();
             let med = media.clone();
             tokio::spawn(async move {
                 let mut req_buf = [0u8; 1024];
@@ -171,7 +191,28 @@ pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo, media: LiveMedi
                 let first_line = req_str.lines().next().unwrap_or("");
                 let path = first_line.split_whitespace().nth(1).unwrap_or("/");
 
-                if path.starts_with("/api/mobile_frame.jpg") {
+                if path.starts_with("/api/mobile_camera.mjpeg") {
+                    let hdr = b"HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=rootmote_frame\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+                    if stream.write_all(hdr).await.is_err() {
+                        return;
+                    }
+                    loop {
+                        let bytes = med.mobile_camera_jpeg.read().map(|g| g.clone()).unwrap_or_default();
+                        if !bytes.is_empty() {
+                            let part_hdr = format!(
+                                "--rootmote_frame\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
+                                bytes.len()
+                            );
+                            if stream.write_all(part_hdr.as_bytes()).await.is_err()
+                                || stream.write_all(&bytes).await.is_err()
+                                || stream.write_all(b"\r\n").await.is_err()
+                            {
+                                break;
+                            }
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(90)).await;
+                    }
+                } else if path.starts_with("/api/mobile_frame.jpg") {
                     let bytes = med.mobile_screen_jpeg.read().map(|g| g.clone()).unwrap_or_default();
                     if bytes.is_empty() {
                         let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").await;
@@ -202,7 +243,13 @@ pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo, media: LiveMedi
                     }
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else {
-                    let page = if path.starts_with("/mirror") { &m_html } else { &body };
+                    let page = if path.starts_with("/mirror") {
+                        &m_html
+                    } else if path.starts_with("/camera") {
+                        &c_html
+                    } else {
+                        &body
+                    };
                     let resp = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                         page.len(),

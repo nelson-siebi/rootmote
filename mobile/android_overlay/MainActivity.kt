@@ -15,7 +15,15 @@ import android.provider.Settings
 import java.io.ByteArrayOutputStream
 import java.io.File
 import android.graphics.Bitmap
+import android.graphics.ImageFormat
 import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.YuvImage
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -58,6 +66,14 @@ class MainActivity : FlutterActivity() {
     private var imageReader: ImageReader? = null
     private var screenThread: HandlerThread? = null
     private var lastFrameMs: Long = 0L
+
+    private var camChannel: MethodChannel? = null
+    private var camDevice: CameraDevice? = null
+    private var camSession: CameraCaptureSession? = null
+    private var camReader: ImageReader? = null
+    private var camThread: HandlerThread? = null
+    private var camReqBuilder: CaptureRequest.Builder? = null
+    private var lastCamMs: Long = 0L
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -174,6 +190,44 @@ class MainActivity : FlutterActivity() {
                 }
                 "stop" -> {
                     stopScreenCapture()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        camChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.rootmote/camera")
+        camChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    val front = call.argument<Boolean>("front") ?: false
+                    val torch = call.argument<Boolean>("torch") ?: false
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        result.success(false)
+                    } else {
+                        startNativeCamera(front, torch)
+                        result.success(true)
+                    }
+                }
+                "setTorch" -> {
+                    val torch = call.argument<Boolean>("torch") ?: false
+                    try {
+                        camReqBuilder?.set(
+                            CaptureRequest.FLASH_MODE,
+                            if (torch) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF
+                        )
+                        camReqBuilder?.let { b ->
+                            camSession?.setRepeatingRequest(b.build(), null, Handler(camThread!!.looper))
+                        }
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+                "stop" -> {
+                    stopNativeCamera()
                     result.success(true)
                 }
                 else -> result.notImplemented()
@@ -445,7 +499,113 @@ class MainActivity : FlutterActivity() {
         try { stopService(Intent(this, ScreenCaptureService::class.java)) } catch (_: Exception) {}
     }
 
+    @SuppressLint("MissingPermission")
+    private fun startNativeCamera(front: Boolean, torch: Boolean) {
+        stopNativeCamera()
+        val mgr = getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+        val targetFacing = if (front) {
+            CameraCharacteristics.LENS_FACING_FRONT
+        } else {
+            CameraCharacteristics.LENS_FACING_BACK
+        }
+        val camId = mgr.cameraIdList.firstOrNull { id ->
+            mgr.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) == targetFacing
+        } ?: mgr.cameraIdList.firstOrNull() ?: return
+
+        val ht = HandlerThread("RootMoteCam").apply { start() }
+        camThread = ht
+        val handler = Handler(ht.looper)
+
+        val w = 640
+        val h = 480
+        val reader = ImageReader.newInstance(w, h, ImageFormat.YUV_420_888, 2)
+        camReader = reader
+        reader.setOnImageAvailableListener({ r ->
+            val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+            try {
+                val now = System.currentTimeMillis()
+                if (now - lastCamMs < 110) return@setOnImageAvailableListener
+                lastCamMs = now
+
+                val yBuf = img.planes[0].buffer
+                val uBuf = img.planes[1].buffer
+                val vBuf = img.planes[2].buffer
+                val ySize = yBuf.remaining()
+                val uSize = uBuf.remaining()
+                val vSize = vBuf.remaining()
+                val nv21 = ByteArray(ySize + uSize + vSize)
+                yBuf.get(nv21, 0, ySize)
+                vBuf.get(nv21, ySize, vSize)
+                uBuf.get(nv21, ySize + vSize, uSize)
+
+                val yuv = YuvImage(nv21, ImageFormat.NV21, img.width, img.height, null)
+                val out = ByteArrayOutputStream()
+                yuv.compressToJpeg(Rect(0, 0, img.width, img.height), 55, out)
+                val bytes = out.toByteArray()
+                runOnUiThread {
+                    camChannel?.invokeMethod("onFrame", bytes)
+                }
+            } catch (_: Exception) {
+            } finally {
+                img.close()
+            }
+        }, handler)
+
+        mgr.openCamera(camId, object : CameraDevice.StateCallback() {
+            override fun onOpened(device: CameraDevice) {
+                camDevice = device
+                try {
+                    val req = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                        addTarget(reader.surface)
+                        set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                        if (!front && torch) {
+                            set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
+                        }
+                    }
+                    camReqBuilder = req
+                    @Suppress("DEPRECATION")
+                    device.createCaptureSession(
+                        listOf(reader.surface),
+                        object : CameraCaptureSession.StateCallback() {
+                            override fun onConfigured(session: CameraCaptureSession) {
+                                camSession = session
+                                try {
+                                    session.setRepeatingRequest(req.build(), null, handler)
+                                } catch (_: Exception) {}
+                            }
+                            override fun onConfigureFailed(session: CameraCaptureSession) {}
+                        },
+                        handler
+                    )
+                } catch (_: Exception) {
+                    stopNativeCamera()
+                }
+            }
+
+            override fun onDisconnected(device: CameraDevice) {
+                stopNativeCamera()
+            }
+
+            override fun onError(device: CameraDevice, error: Int) {
+                stopNativeCamera()
+            }
+        }, handler)
+    }
+
+    private fun stopNativeCamera() {
+        try { camSession?.close() } catch (_: Exception) {}
+        try { camDevice?.close() } catch (_: Exception) {}
+        try { camReader?.close() } catch (_: Exception) {}
+        try { camThread?.quitSafely() } catch (_: Exception) {}
+        camSession = null
+        camDevice = null
+        camReader = null
+        camThread = null
+        camReqBuilder = null
+    }
+
     override fun onDestroy() {
+        stopNativeCamera()
         stopScreenCapture()
         disconnectBt()
         super.onDestroy()

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/client.dart';
 import '../core/theme.dart';
 import '../core/transfer_manager.dart';
+import 'camera_screen.dart';
 import 'file_explorer_screen.dart';
 import 'screen_share_screen.dart';
 import 'system_screen.dart';
@@ -106,12 +107,10 @@ class ToolsHubScreen extends StatelessWidget {
         _ToolTile(
           icon: Icons.videocam_rounded,
           title: 'Caméra Live bidirectionnelle',
-          subtitle: 'Téléphone en webcam HD pour PC & Webcam PC sur mobile',
-          badge: 'Phase 5',
-          onTap: () => _showPhaseInfo(
-            context,
-            'Caméra Live (Phase 5)',
-            'Utilisez la caméra de votre téléphone comme webcam sans fil pour le PC, ou visualisez la webcam de votre PC en direct sur votre mobile.',
+          subtitle: 'Téléphone en webcam HD pour PC/OBS & Webcam PC sur mobile',
+          badge: 'Actif',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => CameraScreen(client: client)),
           ),
         ),
       ],

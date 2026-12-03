@@ -16,6 +16,7 @@ use sysinfo::{Disks, System};
 #[derive(Clone, Default)]
 pub struct LiveMediaState {
     pub mobile_screen_jpeg: Arc<RwLock<Vec<u8>>>,
+    pub mobile_camera_jpeg: Arc<RwLock<Vec<u8>>>,
     pub pending_mobile_events: Arc<Mutex<Vec<Value>>>,
 }
 
@@ -101,6 +102,15 @@ pub fn handle_rpc(
         "screen.push_mobile_frame" => push_mobile_frame(
             media,
             req.jpeg_b64.as_deref().unwrap_or(""),
+        ),
+        // Phase 5: Bidirectional Live Camera (Mobile <-> PC + MJPEG stream)
+        "camera.push_mobile_frame" => push_mobile_camera_frame(
+            media,
+            req.jpeg_b64.as_deref().unwrap_or(""),
+        ),
+        "camera.capture_pc" => capture_pc_webcam(
+            req.quality.unwrap_or(55),
+            req.max_width.unwrap_or(640),
         ),
         other => Err(format!("Commande inconnue: {other}")),
     };
@@ -583,4 +593,75 @@ fn push_mobile_frame(media: &LiveMediaState, jpeg_b64: &str) -> Result<Value, St
         Vec::new()
     };
     Ok(json!({ "events": events }))
+}
+
+// --- Phase 5: Bidirectional Live Camera ---
+
+fn push_mobile_camera_frame(media: &LiveMediaState, jpeg_b64: &str) -> Result<Value, String> {
+    if !jpeg_b64.is_empty() {
+        let bytes = B64
+            .decode(jpeg_b64)
+            .map_err(|e| format!("Frame caméra invalide: {e}"))?;
+        if let Ok(mut guard) = media.mobile_camera_jpeg.write() {
+            *guard = bytes;
+        }
+    }
+    Ok(json!({ "ok": true }))
+}
+
+fn capture_pc_webcam(quality: u8, max_width: u32) -> Result<Value, String> {
+    use nokhwa::pixel_format::RgbFormat;
+    use nokhwa::utils::{CameraIndex, RequestedFormat, RequestedFormatType};
+    use nokhwa::Camera;
+
+    let index = CameraIndex::Index(0);
+    let requested = RequestedFormat::new::<RgbFormat>(RequestedFormatType::AbsoluteHighestFrameRate);
+    let mut cam = Camera::new(index, requested)
+        .map_err(|e| format!("Webcam PC introuvable ou occupée: {e}"))?;
+    cam.open_stream()
+        .map_err(|e| format!("Ouverture webcam impossible: {e}"))?;
+    let frame = cam
+        .frame()
+        .map_err(|e| format!("Capture webcam impossible: {e}"))?;
+    let decoded = frame
+        .decode_image::<RgbFormat>()
+        .map_err(|e| format!("Décodage webcam impossible: {e}"))?;
+    let _ = cam.stop_stream();
+
+    let w = decoded.width();
+    let h = decoded.height();
+    let raw = decoded.into_raw();
+    let rgb_buf = image::RgbImage::from_raw(w, h, raw)
+        .ok_or_else(|| "Buffer webcam invalide".to_string())?;
+    let dyn_img = DynamicImage::ImageRgb8(rgb_buf);
+
+    let target_w = max_width.clamp(320, 960);
+    let resized = if w > target_w {
+        let ratio = target_w as f32 / w as f32;
+        let target_h = ((h as f32) * ratio).round().max(1.0) as u32;
+        dyn_img.resize_exact(target_w, target_h, image::imageops::FilterType::Triangle)
+    } else {
+        dyn_img
+    };
+
+    let rgb = resized.to_rgb8();
+    let mut q = quality.clamp(25, 85);
+    let mut jpeg_bytes = Vec::new();
+    loop {
+        jpeg_bytes.clear();
+        let mut cursor = Cursor::new(&mut jpeg_bytes);
+        let mut enc = JpegEncoder::new_with_quality(&mut cursor, q);
+        enc.encode_image(&rgb)
+            .map_err(|e| format!("Encodage JPEG webcam: {e}"))?;
+        if jpeg_bytes.len() <= 45_000 || q <= 25 {
+            break;
+        }
+        q = q.saturating_sub(15).max(25);
+    }
+
+    Ok(json!({
+        "width": rgb.width(),
+        "height": rgb.height(),
+        "jpeg_b64": B64.encode(&jpeg_bytes),
+    }))
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'core/client.dart';
 import 'core/cloud_service.dart';
 import 'core/theme.dart';
@@ -6,6 +7,7 @@ import 'core/transfer_manager.dart';
 import 'ui/account_screen.dart';
 import 'ui/connect_screen.dart';
 import 'ui/control_hub_screen.dart';
+import 'ui/onboarding_screen.dart';
 import 'ui/tools_hub_screen.dart';
 
 void main() {
@@ -41,6 +43,8 @@ class _RootMoteHomeState extends State<RootMoteHome> {
   late final TransferManager _transfers = TransferManager(_client);
   int _tabIndex = 0;
   bool _wasConnected = false;
+  bool _showOnboarding = false;
+  bool _prefsLoaded = false;
 
   @override
   void initState() {
@@ -49,6 +53,24 @@ class _RootMoteHomeState extends State<RootMoteHome> {
     _cloud.addListener(_onUpdate);
     _client.startDiscovery();
     _cloud.init();
+    _checkOnboarding();
+  }
+
+  Future<void> _checkOnboarding() async {
+    final prefs = await SharedPreferences.getInstance();
+    final done = prefs.getBool('rootmote_onboarded') ?? false;
+    if (mounted) {
+      setState(() {
+        _showOnboarding = !done;
+        _prefsLoaded = true;
+      });
+    }
+  }
+
+  Future<void> _finishOnboarding() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('rootmote_onboarded', true);
+    if (mounted) setState(() => _showOnboarding = false);
   }
 
   void _onUpdate() {
@@ -94,6 +116,12 @@ class _RootMoteHomeState extends State<RootMoteHome> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_prefsLoaded) {
+      return const Scaffold(backgroundColor: RootMoteTokens.bg);
+    }
+    if (_showOnboarding) {
+      return OnboardingScreen(onComplete: _finishOnboarding);
+    }
     final pages = [
       ConnectScreen(client: _client),
       ControlHubScreen(client: _client),
