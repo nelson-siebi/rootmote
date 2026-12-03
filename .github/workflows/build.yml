@@ -58,6 +58,7 @@ jobs:
           rm -f test/widget_test.dart
           cp android_overlay/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cp android_overlay/MainActivity.kt android/app/src/main/kotlin/com/rootmote/rootmote_mobile/MainActivity.kt
+          cp android_overlay/proguard-rules.pro android/app/proguard-rules.pro
           # Ensure minSdk >= 23 for mobile_scanner
           if [ -f android/app/build.gradle.kts ]; then
             sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts

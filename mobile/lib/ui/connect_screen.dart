@@ -452,6 +452,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
               ],
             ),
+            if (_loadingBt || (client.isConnecting && _tab == _ConnectTab.bluetooth))
+              const Padding(
+                padding: EdgeInsets.only(top: 6, bottom: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.all(Radius.circular(4)),
+                  child: LinearProgressIndicator(minHeight: 3),
+                ),
+              ),
             if (_btStatus != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4, bottom: 8),
@@ -525,20 +533,10 @@ class _QrScannerPageState extends State<_QrScannerPage> {
   final MobileScannerController _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     formats: const [BarcodeFormat.qrCode],
-    autoStart: false,
+    autoStart: true,
   );
   bool _handled = false;
   bool _torchOn = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _controller.start();
-      }
-    });
-  }
 
   @override
   void dispose() {

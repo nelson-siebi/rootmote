@@ -32,6 +32,7 @@ class MainActivity : FlutterActivity() {
     private var btSocket: BluetoothSocket? = null
     private var btOut: OutputStream? = null
     private var pendingBtResult: MethodChannel.Result? = null
+    private var pendingCamResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -92,12 +93,12 @@ class MainActivity : FlutterActivity() {
                         ) {
                             result.success(true)
                         } else {
+                            pendingCamResult = result
                             ActivityCompat.requestPermissions(
                                 this,
                                 arrayOf(Manifest.permission.CAMERA),
                                 4043
                             )
-                            result.success(false)
                         }
                     }
                     else -> result.notImplemented()
@@ -154,6 +155,14 @@ class MainActivity : FlutterActivity() {
                     pending.success(emptyList<Map<String, String>>())
                 }
             }
+        } else if (requestCode == 4043) {
+            val pending = pendingCamResult
+            pendingCamResult = null
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+            pending?.success(granted)
         }
     }
 
