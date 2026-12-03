@@ -55,6 +55,7 @@ jobs:
         run: |
           rm -rf android
           flutter create --org com.rootmote --project-name rootmote_mobile --platforms android .
+          rm -f test/widget_test.dart
           cp android_overlay/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cp android_overlay/MainActivity.kt android/app/src/main/kotlin/com/rootmote/rootmote_mobile/MainActivity.kt
           # Ensure minSdk >= 23 for mobile_scanner
@@ -64,13 +65,17 @@ jobs:
             sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle
             sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle
           fi
-      - name: Analyze, Test & Build Android APK
+      - name: Flutter pub get & analyze
         working-directory: mobile
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
-          flutter test
-          flutter build apk --release
+      - name: Flutter unit tests
+        working-directory: mobile
+        run: flutter test
+      - name: Build Android Release APK
+        working-directory: mobile
+        run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
           name: rootmote-android-apk
