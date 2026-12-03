@@ -304,6 +304,7 @@ impl Database {
             plan: "free".to_string(),
             plan_expires_at: 0,
             banned: false,
+            suspended_until: 0,
             created_at: now,
         })
     }
