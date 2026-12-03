@@ -17,13 +17,29 @@ class GamepadScreen extends StatefulWidget {
 class _GamepadScreenState extends State<GamepadScreen> {
   final GamepadState _state = GamepadState();
   bool _gyroEnabled = false;
+  bool _landscape = false;
   GyroMode _gyroMode = GyroMode.rightStick;
   StreamSubscription<GyroscopeEvent>? _gyroSub;
 
   @override
   void dispose() {
     _gyroSub?.cancel();
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     super.dispose();
+  }
+
+  void _toggleOrientation() {
+    setState(() => _landscape = !_landscape);
+    if (_landscape) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+      ]);
+    }
   }
 
   void _emitState() {
@@ -68,7 +84,23 @@ class _GamepadScreenState extends State<GamepadScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       child: Column(
         children: [
-          // Top Triggers + Gyro / Haptics Controls
+          if (widget.client.isConnected && !widget.client.hasGamepad)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF2B2110),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.45)),
+              ),
+              child: const Text(
+                'Manette Xbox 360 inactive sur ce PC : installez ViGEmBus (Windows) ou scripts/install-linux.sh (Linux). Le mode Gyro → Souris reste actif.',
+                style: TextStyle(fontSize: 11, color: Color(0xFFFDE68A)),
+              ),
+            ),
+
+          // Top Triggers + Gyro / Haptics / Landscape Controls
           Row(
             children: [
               _TriggerBtn(
@@ -84,6 +116,14 @@ class _GamepadScreenState extends State<GamepadScreen> {
                 onChanged: (down) => _setButton(GamepadBtn.lb, down),
               ),
               const Spacer(),
+              IconButton(
+                tooltip: _landscape ? 'Mode Portrait' : 'Mode Paysage',
+                icon: Icon(
+                  _landscape ? Icons.stay_current_portrait_rounded : Icons.stay_current_landscape_rounded,
+                  size: 20,
+                ),
+                onPressed: _toggleOrientation,
+              ),
               FilterChip(
                 avatar: const Icon(Icons.screen_rotation_alt_rounded, size: 16),
                 label: Text(_gyroEnabled ? 'Gyro ON' : 'Gyro', style: const TextStyle(fontSize: 11)),

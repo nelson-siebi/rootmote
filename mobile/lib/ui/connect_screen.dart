@@ -81,6 +81,36 @@ class _ConnectScreenState extends State<ConnectScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
       children: [
+        if (client.isConnected) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 18),
+            decoration: BoxDecoration(
+              color: RootMoteTokens.signalDim,
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+              border: Border.all(
+                color: RootMoteTokens.signal.withValues(alpha: 0.5),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle_rounded, color: RootMoteTokens.signal, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Connecté à ${client.serverName} (${client.pingMs} ms)\nUtilisez les onglets Souris, Clavier ou Manette ci-dessous.',
+                    style: const TextStyle(fontSize: 13, color: RootMoteTokens.textPrimary, height: 1.35),
+                  ),
+                ),
+                TextButton(
+                  onPressed: client.disconnect,
+                  child: const Text('Quitter'),
+                ),
+              ],
+            ),
+          ),
+        ],
+
         // Direct Primary Pairing Strip
         const Text(
           'Connecter un PC',

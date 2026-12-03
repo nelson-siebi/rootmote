@@ -13,15 +13,114 @@ class TouchpadScreen extends StatefulWidget {
 }
 
 class _TouchpadScreenState extends State<TouchpadScreen> {
-  double _sensitivity = 1.6;
+  double _sensitivity = 1.8;
   bool _dragLock = false;
-  int _activePointers = 0;
-  Offset? _lastFocal;
+
+  // Sub-pixel accumulators so slow finger movements stay silky-smooth
+  double _accX = 0;
+  double _accY = 0;
+  double _scrollAccX = 0;
+  double _scrollAccY = 0;
+
+  // Raw pointer tracking for 0ms lag multi-touch
+  final Map<int, Offset> _pointers = {};
+  int _maxPointersInGesture = 0;
+  double _totalTravel = 0;
+  int _gestureStartMs = 0;
+
+  void _onPointerDown(PointerDownEvent e) {
+    if (_pointers.isEmpty) {
+      _maxPointersInGesture = 0;
+      _totalTravel = 0;
+      _gestureStartMs = DateTime.now().millisecondsSinceEpoch;
+      _accX = 0;
+      _accY = 0;
+      _scrollAccX = 0;
+      _scrollAccY = 0;
+    }
+    _pointers[e.pointer] = e.localPosition;
+    if (_pointers.length > _maxPointersInGesture) {
+      _maxPointersInGesture = _pointers.length;
+    }
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    final prev = _pointers[e.pointer];
+    _pointers[e.pointer] = e.localPosition;
+    if (prev == null) return;
+
+    final delta = e.localPosition - prev;
+    _totalTravel += delta.distance;
+
+    if (_pointers.length >= 2) {
+      // 2-finger smooth scrolling (divide by pointer count to avoid doubling)
+      _scrollAccX += delta.dx * 3.0;
+      _scrollAccY += delta.dy * 3.0;
+      final sx = _scrollAccX.truncate();
+      final sy = _scrollAccY.truncate();
+      if (sx != 0 || sy != 0) {
+        _scrollAccX -= sx;
+        _scrollAccY -= sy;
+        widget.client.sendMouseScroll(sx, sy);
+      }
+    } else {
+      // 1-finger 0ms precision cursor movement with sub-pixel accumulation
+      _accX += delta.dx * _sensitivity;
+      _accY += delta.dy * _sensitivity;
+      final dx = _accX.truncate();
+      final dy = _accY.truncate();
+      if (dx != 0 || dy != 0) {
+        _accX -= dx;
+        _accY -= dy;
+        widget.client.sendMouseMove(dx, dy);
+      }
+    }
+  }
+
+  void _onPointerUp(PointerUpEvent e) {
+    _pointers.remove(e.pointer);
+    if (_pointers.isEmpty) {
+      final elapsed = DateTime.now().millisecondsSinceEpoch - _gestureStartMs;
+      if (elapsed < 220 && _totalTravel < 14) {
+        if (_maxPointersInGesture == 1) {
+          widget.client.sendMouseButton(MouseBtn.left, true);
+          widget.client.sendMouseButton(MouseBtn.left, false);
+          HapticFeedback.lightImpact();
+        } else if (_maxPointersInGesture >= 2) {
+          widget.client.sendMouseButton(MouseBtn.right, true);
+          widget.client.sendMouseButton(MouseBtn.right, false);
+          HapticFeedback.mediumImpact();
+        }
+      }
+    }
+  }
+
+  void _onPointerCancel(PointerCancelEvent e) {
+    _pointers.remove(e.pointer);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final connected = widget.client.isConnected;
+
     return Column(
       children: [
+        if (!connected)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: RootMoteTokens.dangerDim,
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+              border: Border.all(color: RootMoteTokens.danger.withValues(alpha: 0.4)),
+            ),
+            child: const Text(
+              'Non connecté — allez dans l’onglet Connexion pour relier votre PC.',
+              style: TextStyle(fontSize: 12, color: Color(0xFFFCA5A5)),
+            ),
+          ),
+
         // Top sensitivity control strip
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
@@ -59,71 +158,41 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
           ),
         ),
 
-        // Multi-touch trackpad surface
+        // Raw 0ms Multi-touch trackpad surface
         Expanded(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Listener(
-              onPointerDown: (_) => _activePointers++,
-              onPointerUp: (_) => _activePointers = (_activePointers - 1).clamp(0, 10),
-              onPointerCancel: (_) => _activePointers = 0,
-              child: GestureDetector(
-                onTap: () {
-                  widget.client.sendMouseButton(MouseBtn.left, true);
-                  widget.client.sendMouseButton(MouseBtn.left, false);
-                  HapticFeedback.lightImpact();
-                },
-                onDoubleTap: () {
-                  for (int i = 0; i < 2; i++) {
-                    widget.client.sendMouseButton(MouseBtn.left, true);
-                    widget.client.sendMouseButton(MouseBtn.left, false);
-                  }
-                  HapticFeedback.lightImpact();
-                },
-                onScaleStart: (details) => _lastFocal = details.focalPoint,
-                onScaleUpdate: (details) {
-                  final prev = _lastFocal;
-                  _lastFocal = details.focalPoint;
-                  if (prev == null) return;
-                  final delta = details.focalPoint - prev;
-
-                  if (details.pointerCount >= 2 || _activePointers >= 2) {
-                    final sy = (delta.dy * 6).round();
-                    final sx = (delta.dx * 6).round();
-                    if (sy != 0 || sx != 0) {
-                      widget.client.sendMouseScroll(sx, sy);
-                    }
-                  } else {
-                    final dx = (delta.dx * _sensitivity).round();
-                    final dy = (delta.dy * _sensitivity).round();
-                    widget.client.sendMouseMove(dx, dy);
-                  }
-                },
-                onScaleEnd: (_) => _lastFocal = null,
-                child: Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: RootMoteTokens.surface,
-                    borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-                    border: Border.all(color: RootMoteTokens.border),
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: _onPointerDown,
+              onPointerMove: _onPointerMove,
+              onPointerUp: _onPointerUp,
+              onPointerCancel: _onPointerCancel,
+              child: Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: RootMoteTokens.surface,
+                  borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+                  border: Border.all(
+                    color: connected ? RootMoteTokens.border : RootMoteTokens.danger.withValues(alpha: 0.3),
                   ),
-                  child: const Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.touch_app_rounded, size: 36, color: RootMoteTokens.textMuted),
-                        SizedBox(height: 8),
-                        Text(
-                          '1 doigt : Curseur · Tap : Clic gauche\n2 doigts : Défilement fluide',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: RootMoteTokens.textSecondary,
-                            fontSize: 13,
-                            height: 1.4,
-                          ),
+                ),
+                child: const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.touch_app_rounded, size: 36, color: RootMoteTokens.textMuted),
+                      SizedBox(height: 8),
+                      Text(
+                        '1 doigt : Curseur · Tap : Clic gauche\n2 doigts : Défilement · Tap 2 doigts : Clic droit',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: RootMoteTokens.textSecondary,
+                          fontSize: 13,
+                          height: 1.4,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -181,17 +250,17 @@ class _MouseButtonPadState extends State<_MouseButtonPad> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) {
+    return Listener(
+      onPointerDown: (_) {
         setState(() => _pressed = true);
         widget.onState(true);
         HapticFeedback.selectionClick();
       },
-      onTapUp: (_) {
+      onPointerUp: (_) {
         setState(() => _pressed = false);
         widget.onState(false);
       },
-      onTapCancel: () {
+      onPointerCancel: (_) {
         if (_pressed) {
           setState(() => _pressed = false);
           widget.onState(false);

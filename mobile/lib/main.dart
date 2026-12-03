@@ -37,6 +37,8 @@ class _RootMoteHomeState extends State<RootMoteHome> {
   final RootMoteClient _client = RootMoteClient();
   int _tabIndex = 0;
 
+  bool _wasConnected = false;
+
   @override
   void initState() {
     super.initState();
@@ -44,7 +46,19 @@ class _RootMoteHomeState extends State<RootMoteHome> {
   }
 
   void _onClientUpdate() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (_client.isConnected && !_wasConnected) {
+      // Automatically switch to Touchpad when a new connection succeeds
+      _tabIndex = 1;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Connecté à ${_client.serverName} (${_modeLabel(_client.mode)})'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+    _wasConnected = _client.isConnected;
+    setState(() {});
   }
 
   @override

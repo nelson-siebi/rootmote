@@ -41,7 +41,8 @@ mod platform {
 
             let mut addr: SOCKADDR_BTH = zeroed();
             addr.addressFamily = AF_BTH;
-            addr.port = BT_RFCOMM_CHANNEL;
+            // BT_PORT_ANY (u32::MAX) lets Windows assign a free RFCOMM channel reliably
+            addr.port = u32::MAX;
 
             if bind(
                 sock,
@@ -49,7 +50,7 @@ mod platform {
                 size_of::<SOCKADDR_BTH>() as i32,
             ) != 0
             {
-                warn!("Bluetooth RFCOMM bind failed on channel {BT_RFCOMM_CHANNEL}");
+                warn!("Bluetooth RFCOMM bind failed (ensure Bluetooth is enabled on Windows)");
                 closesocket(sock);
                 return;
             }
@@ -60,7 +61,7 @@ mod platform {
                 return;
             }
 
-            info!("Bluetooth RFCOMM server listening on channel {BT_RFCOMM_CHANNEL}");
+            info!("Bluetooth RFCOMM server listening (auto-assigned channel)");
 
             loop {
                 let client = accept(sock, std::ptr::null_mut(), std::ptr::null_mut());

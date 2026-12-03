@@ -1,14 +1,18 @@
 package com.rootmote.rootmote_mobile
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -18,12 +22,14 @@ import java.util.UUID
 class MainActivity : FlutterActivity() {
     private val btChannelName = "com.rootmote/bluetooth"
     private val hapticChannelName = "com.rootmote/haptics"
+    private val btPermRequestCode = 4042
 
     // Standard Serial Port Profile (SPP) UUID
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
     private var btSocket: BluetoothSocket? = null
     private var btOut: OutputStream? = null
+    private var pendingBtResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -31,8 +37,20 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, btChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "getPaired" -> result.success(getPairedDevices())
+                    "getPaired" -> {
+                        if (!hasBluetoothPermission()) {
+                            pendingBtResult = result
+                            requestBluetoothPermissions()
+                        } else {
+                            result.success(getPairedDevices())
+                        }
+                    }
                     "connect" -> {
+                        if (!hasBluetoothPermission()) {
+                            requestBluetoothPermissions()
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
                         val address = call.argument<String>("address") ?: ""
                         val channel = call.argument<Int>("channel") ?: 4
                         Thread {
@@ -75,16 +93,60 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    private fun hasBluetoothPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestBluetoothPermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.BLUETOOTH_SCAN
+                ),
+                btPermRequestCode
+            )
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == btPermRequestCode) {
+            val pending = pendingBtResult
+            pendingBtResult = null
+            if (pending != null) {
+                if (hasBluetoothPermission()) {
+                    pending.success(getPairedDevices())
+                } else {
+                    pending.success(emptyList<Map<String, String>>())
+                }
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun getPairedDevices(): List<Map<String, String>> {
-        val mgr = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        val adapter: BluetoothAdapter? = mgr?.adapter
-        val bonded = adapter?.bondedDevices ?: return emptyList()
-        return bonded.map { dev ->
-            mapOf(
-                "name" to (dev.name ?: "Appareil Bluetooth"),
-                "address" to dev.address
-            )
+        return try {
+            val mgr = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter: BluetoothAdapter? = mgr?.adapter
+            val bonded = adapter?.bondedDevices ?: return emptyList()
+            bonded.map { dev ->
+                mapOf(
+                    "name" to (dev.name ?: "Appareil Bluetooth"),
+                    "address" to dev.address
+                )
+            }
+        } catch (_: SecurityException) {
+            emptyList()
         }
     }
 
@@ -95,14 +157,18 @@ class MainActivity : FlutterActivity() {
             val mgr = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             val adapter = mgr?.adapter ?: return false
             val device = adapter.getRemoteDevice(address)
-            val socket = try {
-                val method = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
-                method.invoke(device, channel) as BluetoothSocket
-            } catch (_: Exception) {
-                device.createRfcommSocketToServiceRecord(sppUuid)
-            }
             adapter.cancelDiscovery()
-            socket.connect()
+
+            val socket = try {
+                val s = device.createRfcommSocketToServiceRecord(sppUuid)
+                s.connect()
+                s
+            } catch (_: Exception) {
+                val method = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                val s = method.invoke(device, channel) as BluetoothSocket
+                s.connect()
+                s
+            }
             btSocket = socket
             btOut = socket.outputStream
             true
