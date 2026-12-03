@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../core/client.dart';
 import '../core/theme.dart';
 import '../core/transfer_manager.dart';
@@ -41,7 +42,9 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     final res = await widget.client.callRpc({'cmd': 'fs.roots'});
     if (!mounted) return;
     if (res['ok'] == true) {
-      final raw = ((res['data'] as Map<String, dynamic>)['roots'] as List<dynamic>?) ?? [];
+      final raw =
+          ((res['data'] as Map<String, dynamic>)['roots'] as List<dynamic>?) ??
+          [];
       setState(() {
         _roots = raw.cast<Map<String, dynamic>>();
         _currentPath = '';
@@ -85,10 +88,15 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     if (_currentPath.isEmpty) return;
     final localPath = await pickLocalFile();
     if (localPath == null) return;
-    await widget.transfers.startUpload(localPath: localPath, remoteDir: _currentPath);
+    await widget.transfers.startUpload(
+      localPath: localPath,
+      remoteDir: _currentPath,
+    );
     if (mounted) {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => TransfersScreen(manager: widget.transfers)),
+        MaterialPageRoute(
+          builder: (_) => TransfersScreen(manager: widget.transfers),
+        ),
       );
     }
   }
@@ -106,15 +114,23 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
           decoration: const InputDecoration(hintText: 'Nom du dossier'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Créer')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Créer'),
+          ),
         ],
       ),
     );
     ctrl.dispose();
     if (name == null || name.isEmpty) return;
     final sep = _currentPath.contains('\\') ? '\\' : '/';
-    final full = _currentPath.endsWith(sep) ? '$_currentPath$name' : '$_currentPath$sep$name';
+    final full = _currentPath.endsWith(sep)
+        ? '$_currentPath$name'
+        : '$_currentPath$sep$name';
     final res = await widget.client.callRpc({'cmd': 'fs.mkdir', 'path': full});
     if (res['ok'] == true) {
       _openDir(_currentPath);
@@ -143,11 +159,17 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            Text(
+              name,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
             const SizedBox(height: 6),
             Text(
               path,
-              style: RootMoteTokens.tabular.copyWith(fontSize: 12, color: RootMoteTokens.textSecondary),
+              style: RootMoteTokens.tabular.copyWith(
+                fontSize: 12,
+                color: RootMoteTokens.textSecondary,
+              ),
             ),
             const SizedBox(height: 12),
             Text(
@@ -169,7 +191,8 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
                     if (mounted) {
                       Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (_) => TransfersScreen(manager: widget.transfers),
+                          builder: (_) =>
+                              TransfersScreen(manager: widget.transfers),
                         ),
                       );
                     }
@@ -200,16 +223,27 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
                   child: FilledButton.tonalIcon(
                     onPressed: () async {
                       Navigator.pop(ctx);
-                      final res = await widget.client.callRpc({'cmd': 'fs.delete', 'path': path});
+                      final res = await widget.client.callRpc({
+                        'cmd': 'fs.delete',
+                        'path': path,
+                      });
                       if (res['ok'] == true && _currentPath.isNotEmpty) {
                         _openDir(_currentPath);
                       } else if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text((res['error'] ?? 'Erreur').toString())),
+                          SnackBar(
+                            content: Text(
+                              (res['error'] ?? 'Erreur').toString(),
+                            ),
+                          ),
                         );
                       }
                     },
-                    icon: const Icon(Icons.delete_outline_rounded, size: 17, color: RootMoteTokens.danger),
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      size: 17,
+                      color: RootMoteTokens.danger,
+                    ),
                     label: const Text('Supprimer'),
                   ),
                 ),
@@ -224,17 +258,27 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
   IconData _iconFor(Map<String, dynamic> e) {
     if (e['is_dir'] == true) return Icons.folder_rounded;
     final name = (e['name'] ?? '').toString().toLowerCase();
-    if (name.endsWith('.png') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.webp')) {
+    if (name.endsWith('.png') ||
+        name.endsWith('.jpg') ||
+        name.endsWith('.jpeg') ||
+        name.endsWith('.webp')) {
       return Icons.image_rounded;
     }
-    if (name.endsWith('.mp4') || name.endsWith('.mkv') || name.endsWith('.mov')) {
+    if (name.endsWith('.mp4') ||
+        name.endsWith('.mkv') ||
+        name.endsWith('.mov')) {
       return Icons.movie_rounded;
     }
-    if (name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.flac')) {
+    if (name.endsWith('.mp3') ||
+        name.endsWith('.wav') ||
+        name.endsWith('.flac')) {
       return Icons.audiotrack_rounded;
     }
     if (name.endsWith('.pdf')) return Icons.picture_as_pdf_rounded;
-    if (name.endsWith('.zip') || name.endsWith('.rar') || name.endsWith('.7z') || name.endsWith('.tar.gz')) {
+    if (name.endsWith('.zip') ||
+        name.endsWith('.rar') ||
+        name.endsWith('.7z') ||
+        name.endsWith('.tar.gz')) {
       return Icons.folder_zip_rounded;
     }
     return Icons.insert_drive_file_rounded;
@@ -243,7 +287,8 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
   String _formatBytes(int b) {
     if (b < 1024) return '$b o';
     if (b < 1024 * 1024) return '${(b / 1024).toStringAsFixed(1)} Ko';
-    if (b < 1024 * 1024 * 1024) return '${(b / (1024 * 1024)).toStringAsFixed(1)} Mo';
+    if (b < 1024 * 1024 * 1024)
+      return '${(b / (1024 * 1024)).toStringAsFixed(1)} Mo';
     return '${(b / (1024 * 1024 * 1024)).toStringAsFixed(2)} Go';
   }
 
@@ -252,12 +297,19 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     final filtered = _filter.isEmpty
         ? _entries
         : _entries
-            .where((e) => (e['name'] ?? '').toString().toLowerCase().contains(_filter.toLowerCase()))
-            .toList();
+              .where(
+                (e) => (e['name'] ?? '').toString().toLowerCase().contains(
+                  _filter.toLowerCase(),
+                ),
+              )
+              .toList();
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_currentPath.isEmpty ? 'Explorateur PC' : _currentPath, overflow: TextOverflow.ellipsis),
+        title: Text(
+          _currentPath.isEmpty ? 'Explorateur PC' : _currentPath,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           if (_currentPath.isNotEmpty) ...[
             IconButton(
@@ -306,82 +358,103 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
           if (_error != null)
             Padding(
               padding: const EdgeInsets.all(14),
-              child: Text(_error!, style: const TextStyle(color: RootMoteTokens.danger, fontSize: 13)),
+              child: Text(
+                _error!,
+                style: const TextStyle(
+                  color: RootMoteTokens.danger,
+                  fontSize: 13,
+                ),
+              ),
             ),
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _currentPath.isEmpty
-                    ? ListView.separated(
-                        padding: const EdgeInsets.all(14),
-                        itemCount: _roots.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
-                        itemBuilder: (ctx, i) {
-                          final r = _roots[i];
-                          return Container(
-                            decoration: BoxDecoration(
-                              color: RootMoteTokens.surface,
-                              borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
-                              border: Border.all(color: RootMoteTokens.border),
+                ? ListView.separated(
+                    padding: const EdgeInsets.all(14),
+                    itemCount: _roots.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (ctx, i) {
+                      final r = _roots[i];
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: RootMoteTokens.surface,
+                          borderRadius: BorderRadius.circular(
+                            RootMoteTokens.radiusControl,
+                          ),
+                          border: Border.all(color: RootMoteTokens.border),
+                        ),
+                        child: ListTile(
+                          leading: Icon(
+                            r['kind'] == 'drive'
+                                ? Icons.storage_rounded
+                                : Icons.folder_special_rounded,
+                            color: RootMoteTokens.signal,
+                          ),
+                          title: Text(
+                            (r['name'] ?? '').toString(),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            (r['path'] ?? '').toString(),
+                            style: RootMoteTokens.tabular.copyWith(
+                              fontSize: 12,
+                              color: RootMoteTokens.textSecondary,
                             ),
-                            child: ListTile(
-                              leading: Icon(
-                                r['kind'] == 'drive' ? Icons.storage_rounded : Icons.folder_special_rounded,
-                                color: RootMoteTokens.signal,
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => _openDir((r['path'] ?? '').toString()),
+                        ),
+                      );
+                    },
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, __) =>
+                        const Divider(height: 1, color: RootMoteTokens.border),
+                    itemBuilder: (ctx, i) {
+                      final e = filtered[i];
+                      final isDir = e['is_dir'] == true;
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        leading: Icon(
+                          _iconFor(e),
+                          color: isDir
+                              ? RootMoteTokens.signal
+                              : RootMoteTokens.textSecondary,
+                        ),
+                        title: Text(
+                          (e['name'] ?? '').toString(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                        subtitle: isDir
+                            ? null
+                            : Text(
+                                _formatBytes((e['size'] as num?)?.toInt() ?? 0),
+                                style: RootMoteTokens.tabular.copyWith(
+                                  fontSize: 11,
+                                  color: RootMoteTokens.textSecondary,
+                                ),
                               ),
-                              title: Text((r['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
-                              subtitle: Text(
-                                (r['path'] ?? '').toString(),
-                                style: RootMoteTokens.tabular.copyWith(fontSize: 12, color: RootMoteTokens.textSecondary),
-                              ),
-                              trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: () => _openDir((r['path'] ?? '').toString()),
-                            ),
-                          );
+                        trailing: IconButton(
+                          icon: const Icon(Icons.more_vert_rounded, size: 18),
+                          onPressed: () => _showEntryDetails(e),
+                        ),
+                        onTap: () {
+                          if (isDir) {
+                            _openDir((e['path'] ?? '').toString());
+                          } else {
+                            _showEntryDetails(e);
+                          }
                         },
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1, color: RootMoteTokens.border),
-                        itemBuilder: (ctx, i) {
-                          final e = filtered[i];
-                          final isDir = e['is_dir'] == true;
-                          return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                            leading: Icon(
-                              _iconFor(e),
-                              color: isDir ? RootMoteTokens.signal : RootMoteTokens.textSecondary,
-                            ),
-                            title: Text(
-                              (e['name'] ?? '').toString(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 14),
-                            ),
-                            subtitle: isDir
-                                ? null
-                                : Text(
-                                    _formatBytes((e['size'] as num?)?.toInt() ?? 0),
-                                    style: RootMoteTokens.tabular.copyWith(
-                                      fontSize: 11,
-                                      color: RootMoteTokens.textSecondary,
-                                    ),
-                                  ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.more_vert_rounded, size: 18),
-                              onPressed: () => _showEntryDetails(e),
-                            ),
-                            onTap: () {
-                              if (isDir) {
-                                _openDir((e['path'] ?? '').toString());
-                              } else {
-                                _showEntryDetails(e);
-                              }
-                            },
-                          );
-                        },
-                      ),
+                      );
+                    },
+                  ),
           ),
         ],
       ),

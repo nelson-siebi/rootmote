@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../core/client.dart';
 import '../core/theme.dart';
 import '../core/transfer_manager.dart';
@@ -18,39 +19,6 @@ class ToolsHubScreen extends StatelessWidget {
     required this.transfers,
   });
 
-  void _showPhaseInfo(BuildContext context, String title, String detail) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: RootMoteTokens.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(22, 20, 22, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Text(
-              detail,
-              style: const TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary, height: 1.45),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Compris'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -58,7 +26,11 @@ class ToolsHubScreen extends StatelessWidget {
       children: [
         const Text(
           'Outils avancés',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4),
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.4,
+          ),
         ),
         const SizedBox(height: 4),
         const Text(
@@ -73,7 +45,8 @@ class ToolsHubScreen extends StatelessWidget {
           badge: 'Actif',
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => FileExplorerScreen(client: client, transfers: transfers),
+              builder: (_) =>
+                  FileExplorerScreen(client: client, transfers: transfers),
             ),
           ),
         ),
@@ -89,19 +62,25 @@ class ToolsHubScreen extends StatelessWidget {
         _ToolTile(
           icon: Icons.swap_vert_circle_rounded,
           title: 'Gestionnaire de Transferts',
-          subtitle: 'Reprise automatique après coupure, pause, relance & SHA-256',
+          subtitle:
+              'Reprise automatique après coupure, pause, relance & SHA-256',
           badge: 'Actif',
           onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => TransfersScreen(manager: transfers)),
+            MaterialPageRoute(
+              builder: (_) => TransfersScreen(manager: transfers),
+            ),
           ),
         ),
         _ToolTile(
           icon: Icons.screen_share_rounded,
           title: 'Partage d’écran bidirectionnel',
-          subtitle: 'Écran PC sur mobile avec contrôle tactile direct & Mobile → PC',
+          subtitle:
+              'Écran PC sur mobile avec contrôle tactile direct & Mobile → PC',
           badge: 'Actif',
           onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => ScreenShareScreen(client: client)),
+            MaterialPageRoute(
+              builder: (_) => ScreenShareScreen(client: client),
+            ),
           ),
         ),
         _ToolTile(
@@ -153,12 +132,18 @@ class _ToolTile extends StatelessWidget {
           ),
           child: Icon(icon, color: RootMoteTokens.signal, size: 22),
         ),
-        title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 3),
           child: Text(
             subtitle,
-            style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+            style: const TextStyle(
+              fontSize: 12,
+              color: RootMoteTokens.textSecondary,
+            ),
           ),
         ),
         trailing: Container(
@@ -170,7 +155,10 @@ class _ToolTile extends StatelessWidget {
           ),
           child: Text(
             badge,
-            style: const TextStyle(fontSize: 11, color: RootMoteTokens.textSecondary),
+            style: const TextStyle(
+              fontSize: 11,
+              color: RootMoteTokens.textSecondary,
+            ),
           ),
         ),
         onTap: onTap,

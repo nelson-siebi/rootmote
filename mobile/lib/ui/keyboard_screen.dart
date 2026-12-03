@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../core/client.dart';
 import '../core/theme.dart';
 
@@ -195,7 +196,10 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Annuler'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, ctrl.text),
             child: const Text('Envoyer au PC'),
@@ -260,7 +264,9 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
 
     int mainVk = 0x53; // Default 'S'
     if (existing?.keys != null) {
-      final nonMod = existing!.keys!.where((k) => k != 0x11 && k != 0x12 && k != 0x10 && k != 0x5B).toList();
+      final nonMod = existing!.keys!
+          .where((k) => k != 0x11 && k != 0x12 && k != 0x10 && k != 0x5B)
+          .toList();
       mainVk = nonMod.isNotEmpty ? nonMod.first : 0;
     }
 
@@ -299,8 +305,13 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    existing == null ? 'Créer un raccourci' : 'Modifier le raccourci',
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                    existing == null
+                        ? 'Créer un raccourci'
+                        : 'Modifier le raccourci',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 14),
                   SizedBox(
@@ -310,7 +321,10 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                       segments: const [
                         ButtonSegment(
                           value: _MacroType.keyCombo,
-                          icon: Icon(Icons.keyboard_command_key_rounded, size: 16),
+                          icon: Icon(
+                            Icons.keyboard_command_key_rounded,
+                            size: 16,
+                          ),
                           label: Text('Combinaison touches'),
                         ),
                         ButtonSegment(
@@ -335,7 +349,10 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                   if (type == _MacroType.keyCombo) ...[
                     const Text(
                       '1. Choisissez les touches de contrôle',
-                      style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: RootMoteTokens.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
@@ -367,17 +384,22 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                     const SizedBox(height: 14),
                     const Text(
                       '2. Choisissez la touche principale',
-                      style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: RootMoteTokens.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<int>(
                       value: _kMainKeys.any((k) => k.vk == mainVk) ? mainVk : 0,
                       dropdownColor: RootMoteTokens.surfaceRaised,
                       items: _kMainKeys
-                          .map((k) => DropdownMenuItem<int>(
-                                value: k.vk,
-                                child: Text(k.label),
-                              ))
+                          .map(
+                            (k) => DropdownMenuItem<int>(
+                              value: k.vk,
+                              child: Text(k.label),
+                            ),
+                          )
                           .toList(),
                       onChanged: (v) => setModal(() => mainVk = v ?? 0),
                     ),
@@ -391,7 +413,9 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                         border: Border.all(color: RootMoteTokens.border),
                       ),
                       child: Text(
-                        previewText.isEmpty ? 'Sélectionnez au moins une touche' : 'Aperçu : $previewText',
+                        previewText.isEmpty
+                            ? 'Sélectionnez au moins une touche'
+                            : 'Aperçu : $previewText',
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -414,8 +438,10 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                     width: double.infinity,
                     child: FilledButton(
                       onPressed: () {
-                        if (type == _MacroType.keyCombo && previewKeys.isEmpty) return;
-                        if (type == _MacroType.text && textCtrl.text.isEmpty) return;
+                        if (type == _MacroType.keyCombo && previewKeys.isEmpty)
+                          return;
+                        if (type == _MacroType.text && textCtrl.text.isEmpty)
+                          return;
                         Navigator.pop(ctx, true);
                       },
                       child: const Text('Enregistrer le raccourci'),
@@ -434,7 +460,9 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
       final autoName = type == _MacroType.keyCombo
           ? keys.map(_UserMacro._vkName).join(' + ')
           : textCtrl.text.trim();
-      final finalName = nameCtrl.text.trim().isEmpty ? autoName : nameCtrl.text.trim();
+      final finalName = nameCtrl.text.trim().isEmpty
+          ? autoName
+          : nameCtrl.text.trim();
 
       setState(() {
         if (existing != null) {
@@ -505,7 +533,11 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
               const SizedBox(height: 6),
               const Text(
                 'Utilisez Gboard ou Samsung Keyboard : chaque touche est tapée instantanément sur le PC.',
-                style: TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary, height: 1.4),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: RootMoteTokens.textSecondary,
+                  height: 1.4,
+                ),
               ),
               const SizedBox(height: 16),
               TextField(
@@ -553,7 +585,10 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                 const SizedBox(height: 12),
                 Text(
                   'Dernière frappe : $_lastSent',
-                  style: const TextStyle(fontSize: 12, color: RootMoteTokens.signal),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: RootMoteTokens.signal,
+                  ),
                 ),
               ],
             ],
@@ -600,7 +635,10 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                 runSpacing: 8,
                 children: [
                   ActionChip(
-                    avatar: const Icon(Icons.screenshot_monitor_rounded, size: 16),
+                    avatar: const Icon(
+                      Icons.screenshot_monitor_rounded,
+                      size: 16,
+                    ),
                     label: const Text('Capture écran'),
                     onPressed: () => _sendCombo([0x2C]),
                   ),
@@ -653,7 +691,10 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                   const Expanded(
                     child: Text(
                       'Modificateurs',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   TextButton(
@@ -670,22 +711,32 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                   FilterChip(
                     label: const Text('Ctrl'),
                     selected: _ctrl,
-                    onSelected: (_) => _toggleMod(0x11, _ctrl, (v) => setState(() => _ctrl = v)),
+                    onSelected: (_) => _toggleMod(
+                      0x11,
+                      _ctrl,
+                      (v) => setState(() => _ctrl = v),
+                    ),
                   ),
                   FilterChip(
                     label: const Text('Alt'),
                     selected: _alt,
-                    onSelected: (_) => _toggleMod(0x12, _alt, (v) => setState(() => _alt = v)),
+                    onSelected: (_) =>
+                        _toggleMod(0x12, _alt, (v) => setState(() => _alt = v)),
                   ),
                   FilterChip(
                     label: const Text('Shift'),
                     selected: _shift,
-                    onSelected: (_) => _toggleMod(0x10, _shift, (v) => setState(() => _shift = v)),
+                    onSelected: (_) => _toggleMod(
+                      0x10,
+                      _shift,
+                      (v) => setState(() => _shift = v),
+                    ),
                   ),
                   FilterChip(
                     label: const Text('Win / Super'),
                     selected: _win,
-                    onSelected: (_) => _toggleMod(0x5B, _win, (v) => setState(() => _win = v)),
+                    onSelected: (_) =>
+                        _toggleMod(0x5B, _win, (v) => setState(() => _win = v)),
                   ),
                 ],
               ),
@@ -705,16 +756,28 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
           ),
           child: Column(
             children: [
-              _ArrowBtn(Icons.keyboard_arrow_up_rounded, () => widget.client.sendKeyTap(0x26)),
+              _ArrowBtn(
+                Icons.keyboard_arrow_up_rounded,
+                () => widget.client.sendKeyTap(0x26),
+              ),
               const SizedBox(height: 10),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  _ArrowBtn(Icons.keyboard_arrow_left_rounded, () => widget.client.sendKeyTap(0x25)),
+                  _ArrowBtn(
+                    Icons.keyboard_arrow_left_rounded,
+                    () => widget.client.sendKeyTap(0x25),
+                  ),
                   const SizedBox(width: 10),
-                  _ArrowBtn(Icons.keyboard_arrow_down_rounded, () => widget.client.sendKeyTap(0x28)),
+                  _ArrowBtn(
+                    Icons.keyboard_arrow_down_rounded,
+                    () => widget.client.sendKeyTap(0x28),
+                  ),
                   const SizedBox(width: 10),
-                  _ArrowBtn(Icons.keyboard_arrow_right_rounded, () => widget.client.sendKeyTap(0x27)),
+                  _ArrowBtn(
+                    Icons.keyboard_arrow_right_rounded,
+                    () => widget.client.sendKeyTap(0x27),
+                  ),
                 ],
               ),
             ],
@@ -734,12 +797,30 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _ArrowBtn(Icons.volume_down_rounded, () => widget.client.sendKeyTap(0xAE)),
-              _ArrowBtn(Icons.volume_off_rounded, () => widget.client.sendKeyTap(0xAD)),
-              _ArrowBtn(Icons.volume_up_rounded, () => widget.client.sendKeyTap(0xAF)),
-              _ArrowBtn(Icons.skip_previous_rounded, () => widget.client.sendKeyTap(0xB1)),
-              _ArrowBtn(Icons.play_arrow_rounded, () => widget.client.sendKeyTap(0xB3)),
-              _ArrowBtn(Icons.skip_next_rounded, () => widget.client.sendKeyTap(0xB0)),
+              _ArrowBtn(
+                Icons.volume_down_rounded,
+                () => widget.client.sendKeyTap(0xAE),
+              ),
+              _ArrowBtn(
+                Icons.volume_off_rounded,
+                () => widget.client.sendKeyTap(0xAD),
+              ),
+              _ArrowBtn(
+                Icons.volume_up_rounded,
+                () => widget.client.sendKeyTap(0xAF),
+              ),
+              _ArrowBtn(
+                Icons.skip_previous_rounded,
+                () => widget.client.sendKeyTap(0xB1),
+              ),
+              _ArrowBtn(
+                Icons.play_arrow_rounded,
+                () => widget.client.sendKeyTap(0xB3),
+              ),
+              _ArrowBtn(
+                Icons.skip_next_rounded,
+                () => widget.client.sendKeyTap(0xB0),
+              ),
             ],
           ),
         ),
@@ -775,20 +856,33 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
               return Container(
                 decoration: BoxDecoration(
                   color: RootMoteTokens.surface,
-                  borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+                  borderRadius: BorderRadius.circular(
+                    RootMoteTokens.radiusControl,
+                  ),
                   border: Border.all(color: RootMoteTokens.border),
                 ),
                 child: ListTile(
                   leading: Icon(
-                    m.keys != null ? Icons.keyboard_command_key_rounded : Icons.bolt_rounded,
+                    m.keys != null
+                        ? Icons.keyboard_command_key_rounded
+                        : Icons.bolt_rounded,
                     color: RootMoteTokens.signal,
                   ),
-                  title: Text(m.label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                  title: Text(
+                    m.label,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                   subtitle: Text(
                     m.summary,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: RootMoteTokens.textSecondary,
+                    ),
                   ),
                   onTap: () {
                     HapticFeedback.lightImpact();

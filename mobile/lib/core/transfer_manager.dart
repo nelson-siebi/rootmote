@@ -1,16 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+
 import 'client.dart';
 
 /// Native Android document picker (no third-party plugin). Returns a local cached path.
 Future<String?> pickLocalFile() async {
   try {
-    return await const MethodChannel('com.rootmote/files').invokeMethod<String>('pickFile');
+    return await const MethodChannel('com.rootmote/files')
+        .invokeMethod<String>('pickFile');
   } catch (_) {
     return null;
   }
@@ -18,7 +21,15 @@ Future<String?> pickLocalFile() async {
 
 enum TransferDirection { downloadFromPc, uploadToPc }
 
-enum TransferStatus { queued, running, paused, verifying, completed, failed, cancelled }
+enum TransferStatus {
+  queued,
+  running,
+  paused,
+  verifying,
+  completed,
+  failed,
+  cancelled,
+}
 
 class TransferTask {
   final String id;
@@ -61,7 +72,8 @@ class TransferTask {
 }
 
 class TransferManager extends ChangeNotifier {
-  static const int _chunkSize = 32768; // 32 KB raw (~43 KB base64, safely < 64 KB frame)
+  static const int _chunkSize =
+      32768; // 32 KB raw (~43 KB base64, safely < 64 KB frame)
 
   final RootMoteClient client;
   final List<TransferTask> _tasks = [];
@@ -71,7 +83,9 @@ class TransferManager extends ChangeNotifier {
   List<TransferTask> get tasks => List.unmodifiable(_tasks);
 
   Future<String> _resolveDownloadDir() async {
-    final dir = await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
+    final dir =
+        await getExternalStorageDirectory() ??
+        await getApplicationDocumentsDirectory();
     final target = Directory('${dir.path}/RootMoteDownloads');
     if (!await target.exists()) {
       await target.create(recursive: true);
@@ -109,8 +123,9 @@ class TransferManager extends ChangeNotifier {
     final file = File(localPath);
     final fileName = localPath.split(RegExp(r'[\\/]')).last;
     final sep = remoteDir.contains('\\') ? '\\' : '/';
-    final remotePath =
-        remoteDir.endsWith(sep) ? '$remoteDir$fileName' : '$remoteDir$sep$fileName';
+    final remotePath = remoteDir.endsWith(sep)
+        ? '$remoteDir$fileName'
+        : '$remoteDir$sep$fileName';
     final size = await file.length();
 
     final task = TransferTask(
@@ -135,7 +150,8 @@ class TransferManager extends ChangeNotifier {
   }
 
   void resumeOrRetry(TransferTask task) {
-    if (task.status != TransferStatus.paused && task.status != TransferStatus.failed) {
+    if (task.status != TransferStatus.paused &&
+        task.status != TransferStatus.failed) {
       return;
     }
     task._pauseRequested = false;
@@ -171,15 +187,12 @@ class TransferManager extends ChangeNotifier {
 
     try {
       while (!task._pauseRequested && !task._cancelRequested) {
-        final res = await client.callRpc(
-          {
-            'cmd': 'transfer.read_chunk',
-            'path': task.remotePath,
-            'offset': offset,
-            'size': _chunkSize,
-          },
-          timeout: const Duration(seconds: 10),
-        );
+        final res = await client.callRpc({
+          'cmd': 'transfer.read_chunk',
+          'path': task.remotePath,
+          'offset': offset,
+          'size': _chunkSize,
+        }, timeout: const Duration(seconds: 10));
 
         if (res['ok'] != true) {
           retries++;
@@ -239,15 +252,19 @@ class TransferManager extends ChangeNotifier {
       notifyListeners();
 
       final localSha = await _sha256File(partFile);
-      final remoteShaRes = await client.callRpc(
-        {'cmd': 'transfer.file_sha256', 'path': task.remotePath},
-        timeout: const Duration(seconds: 20),
-      );
+      final remoteShaRes = await client.callRpc({
+        'cmd': 'transfer.file_sha256',
+        'path': task.remotePath,
+      }, timeout: const Duration(seconds: 20));
       if (remoteShaRes['ok'] == true) {
-        final remoteSha = ((remoteShaRes['data'] as Map<String, dynamic>)['sha256'] ?? '').toString();
-        if (remoteSha.isNotEmpty && remoteSha.toLowerCase() != localSha.toLowerCase()) {
+        final remoteSha =
+            ((remoteShaRes['data'] as Map<String, dynamic>)['sha256'] ?? '')
+                .toString();
+        if (remoteSha.isNotEmpty &&
+            remoteSha.toLowerCase() != localSha.toLowerCase()) {
           task.status = TransferStatus.failed;
-          task.error = 'Échec vérification SHA-256 (fichier corrompu, relancez).';
+          task.error =
+              'Échec vérification SHA-256 (fichier corrompu, relancez).';
           notifyListeners();
           return;
         }
@@ -290,7 +307,10 @@ class TransferManager extends ChangeNotifier {
     });
     int offset = 0;
     if (stRes['ok'] == true) {
-      offset = ((stRes['data'] as Map<String, dynamic>)['offset'] as num?)?.toInt() ?? 0;
+      offset =
+          ((stRes['data'] as Map<String, dynamic>)['offset'] as num?)
+              ?.toInt() ??
+          0;
     }
     if (offset > task.totalBytes) offset = 0;
     task.transferredBytes = offset;
@@ -302,19 +322,18 @@ class TransferManager extends ChangeNotifier {
     var windowStart = DateTime.now();
 
     try {
-      while (offset < task.totalBytes && !task._pauseRequested && !task._cancelRequested) {
+      while (offset < task.totalBytes &&
+          !task._pauseRequested &&
+          !task._cancelRequested) {
         final bytes = await raf.read(_chunkSize);
         if (bytes.isEmpty) break;
 
-        final res = await client.callRpc(
-          {
-            'cmd': 'transfer.write_chunk',
-            'path': task.remotePath,
-            'offset': offset,
-            'chunk_b64': base64Encode(bytes),
-          },
-          timeout: const Duration(seconds: 10),
-        );
+        final res = await client.callRpc({
+          'cmd': 'transfer.write_chunk',
+          'path': task.remotePath,
+          'offset': offset,
+          'chunk_b64': base64Encode(bytes),
+        }, timeout: const Duration(seconds: 10));
 
         if (res['ok'] != true) {
           retries++;
@@ -357,14 +376,11 @@ class TransferManager extends ChangeNotifier {
       notifyListeners();
 
       final localSha = await _sha256File(file);
-      final finRes = await client.callRpc(
-        {
-          'cmd': 'transfer.finish_upload',
-          'path': task.remotePath,
-          'expected_sha256': localSha,
-        },
-        timeout: const Duration(seconds: 20),
-      );
+      final finRes = await client.callRpc({
+        'cmd': 'transfer.finish_upload',
+        'path': task.remotePath,
+        'expected_sha256': localSha,
+      }, timeout: const Duration(seconds: 20));
       if (finRes['ok'] != true) {
         task.status = TransferStatus.failed;
         task.error = (finRes['error'] ?? 'Erreur finalisation PC').toString();

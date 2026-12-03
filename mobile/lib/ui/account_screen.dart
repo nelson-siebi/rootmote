@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../core/client.dart';
 import '../core/cloud_service.dart';
 import '../core/theme.dart';
@@ -7,11 +8,13 @@ import '../core/theme.dart';
 class AccountScreen extends StatefulWidget {
   final RootMoteClient client;
   final CloudService cloud;
+  final ThemeController? themeCtrl;
 
   const AccountScreen({
     super.key,
     required this.client,
     required this.cloud,
+    this.themeCtrl,
   });
 
   @override
@@ -75,8 +78,14 @@ class _AccountScreenState extends State<AccountScreen> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Enregistrer'),
+          ),
         ],
       ),
     );
@@ -91,7 +100,9 @@ class _AccountScreenState extends State<AccountScreen> {
     if (!mounted) return;
     final promoCtrl = TextEditingController();
     final paidPlans = widget.cloud.plans.where((p) => p.priceXof > 0).toList();
-    String selectedPlanId = paidPlans.isNotEmpty ? paidPlans.first.id : 'pro_monthly';
+    String selectedPlanId = paidPlans.isNotEmpty
+        ? paidPlans.first.id
+        : 'pro_monthly';
 
     await showModalBottomSheet<void>(
       context: context,
@@ -119,7 +130,10 @@ class _AccountScreenState extends State<AccountScreen> {
               const SizedBox(height: 4),
               const Text(
                 'Zéro publicité et priorité de connexion sur le relais Internet.',
-                style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: RootMoteTokens.textSecondary,
+                ),
               ),
               const SizedBox(height: 14),
               if (paidPlans.isEmpty)
@@ -130,12 +144,19 @@ class _AccountScreenState extends State<AccountScreen> {
                     contentPadding: EdgeInsets.zero,
                     value: p.id,
                     groupValue: selectedPlanId,
-                    title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    title: Text(
+                      p.name,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
                     subtitle: Text(
                       '${p.priceXof} FCFA · ${p.durationDays} jours',
-                      style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal, fontSize: 12),
+                      style: RootMoteTokens.tabular.copyWith(
+                        color: RootMoteTokens.signal,
+                        fontSize: 12,
+                      ),
                     ),
-                    onChanged: (v) => setModal(() => selectedPlanId = v ?? selectedPlanId),
+                    onChanged: (v) =>
+                        setModal(() => selectedPlanId = v ?? selectedPlanId),
                   ),
                 ),
               const SizedBox(height: 8),
@@ -194,7 +215,11 @@ class _AccountScreenState extends State<AccountScreen> {
             const Expanded(
               child: Text(
                 'Compte & Internet',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4),
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                ),
               ),
             ),
             IconButton(
@@ -213,7 +238,55 @@ class _AccountScreenState extends State<AccountScreen> {
           ),
         ),
 
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
+
+        if (widget.themeCtrl != null) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: RootMoteTokens.surfaceOf(context),
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+              border: Border.all(color: RootMoteTokens.borderOf(context)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Thème de l’application',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<ThemeMode>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(
+                        value: ThemeMode.system,
+                        icon: Icon(Icons.brightness_auto_rounded, size: 16),
+                        label: Text('Système'),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.light,
+                        icon: Icon(Icons.light_mode_rounded, size: 16),
+                        label: Text('Clair'),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.dark,
+                        icon: Icon(Icons.dark_mode_rounded, size: 16),
+                        label: Text('Sombre'),
+                      ),
+                    ],
+                    selected: {widget.themeCtrl!.mode},
+                    onSelectionChanged: (s) =>
+                        widget.themeCtrl!.setMode(s.first),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
 
         if (!cloud.isLoggedIn) ...[
           // Auth Card (Login / Register)
@@ -236,7 +309,8 @@ class _AccountScreenState extends State<AccountScreen> {
                       ButtonSegment(value: true, label: Text('Inscription')),
                     ],
                     selected: {_isRegister},
-                    onSelectionChanged: (s) => setState(() => _isRegister = s.first),
+                    onSelectionChanged: (s) =>
+                        setState(() => _isRegister = s.first),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -270,7 +344,10 @@ class _AccountScreenState extends State<AccountScreen> {
                   const SizedBox(height: 12),
                   Text(
                     cloud.error!,
-                    style: const TextStyle(fontSize: 12, color: RootMoteTokens.danger),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: RootMoteTokens.danger,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 16),
@@ -284,7 +361,9 @@ class _AccountScreenState extends State<AccountScreen> {
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : Text(_isRegister ? 'Créer mon compte' : 'Se connecter'),
+                        : Text(
+                            _isRegister ? 'Créer mon compte' : 'Se connecter',
+                          ),
                   ),
                 ),
               ],
@@ -297,7 +376,9 @@ class _AccountScreenState extends State<AccountScreen> {
             decoration: BoxDecoration(
               color: RootMoteTokens.surface,
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-              border: Border.all(color: RootMoteTokens.signal.withValues(alpha: 0.45)),
+              border: Border.all(
+                color: RootMoteTokens.signal.withValues(alpha: 0.45),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -321,11 +402,17 @@ class _AccountScreenState extends State<AccountScreen> {
                         children: [
                           Text(
                             cloud.displayName ?? 'Utilisateur',
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                           Text(
                             cloud.email ?? '',
-                            style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: RootMoteTokens.textSecondary,
+                            ),
                           ),
                         ],
                       ),
@@ -348,7 +435,9 @@ class _AccountScreenState extends State<AccountScreen> {
                     Clipboard.setData(ClipboardData(text: cmd));
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('Commande de liaison PC copiée dans le presse-papiers !'),
+                        content: Text(
+                          'Commande de liaison PC copiée dans le presse-papiers !',
+                        ),
                       ),
                     );
                   },
@@ -361,18 +450,28 @@ class _AccountScreenState extends State<AccountScreen> {
                     width: double.infinity,
                     child: FilledButton.icon(
                       onPressed: _openUpgradeSheet,
-                      icon: const Icon(Icons.workspace_premium_rounded, size: 18),
+                      icon: const Icon(
+                        Icons.workspace_premium_rounded,
+                        size: 18,
+                      ),
                       label: const Text('Passer en Pro (Nelsius Pay)'),
                     ),
                   )
                 else
                   const Row(
                     children: [
-                      Icon(Icons.verified_rounded, size: 16, color: RootMoteTokens.signal),
+                      Icon(
+                        Icons.verified_rounded,
+                        size: 16,
+                        color: RootMoteTokens.signal,
+                      ),
                       SizedBox(width: 6),
                       Text(
                         'Abonnement Pro actif · Connexion Internet prioritaire',
-                        style: TextStyle(fontSize: 12, color: RootMoteTokens.signal),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: RootMoteTokens.signal,
+                        ),
                       ),
                     ],
                   ),
@@ -389,20 +488,33 @@ class _AccountScreenState extends State<AccountScreen> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: RootMoteTokens.surfaceRaised,
-                  borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+                  borderRadius: BorderRadius.circular(
+                    RootMoteTokens.radiusControl,
+                  ),
                   border: Border.all(color: RootMoteTokens.border),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.campaign_rounded, size: 18, color: RootMoteTokens.amber),
+                    const Icon(
+                      Icons.campaign_rounded,
+                      size: 18,
+                      color: RootMoteTokens.amber,
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         cloud.adsBannerText,
-                        style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: RootMoteTokens.textSecondary,
+                        ),
                       ),
                     ),
-                    const Icon(Icons.chevron_right_rounded, size: 18, color: RootMoteTokens.textMuted),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: RootMoteTokens.textMuted,
+                    ),
                   ],
                 ),
               ),
@@ -433,12 +545,18 @@ class _AccountScreenState extends State<AccountScreen> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: RootMoteTokens.surface,
-                borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+                borderRadius: BorderRadius.circular(
+                  RootMoteTokens.radiusControl,
+                ),
                 border: Border.all(color: RootMoteTokens.border),
               ),
               child: const Text(
                 'Aucun PC lié. Copiez la commande ci-dessus et lancez-la sur votre PC Windows, Ubuntu ou Kali pour le contrôler depuis Internet.',
-                style: TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary, height: 1.4),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: RootMoteTokens.textSecondary,
+                  height: 1.4,
+                ),
               ),
             )
           else
@@ -447,7 +565,9 @@ class _AccountScreenState extends State<AccountScreen> {
                 margin: const EdgeInsets.only(bottom: 10),
                 decoration: BoxDecoration(
                   color: RootMoteTokens.surface,
-                  borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+                  borderRadius: BorderRadius.circular(
+                    RootMoteTokens.radiusControl,
+                  ),
                   border: Border.all(
                     color: dev.online
                         ? RootMoteTokens.signal.withValues(alpha: 0.5)
@@ -457,14 +577,21 @@ class _AccountScreenState extends State<AccountScreen> {
                 child: ListTile(
                   leading: Icon(
                     Icons.computer_rounded,
-                    color: dev.online ? RootMoteTokens.signal : RootMoteTokens.textMuted,
+                    color: dev.online
+                        ? RootMoteTokens.signal
+                        : RootMoteTokens.textMuted,
                   ),
-                  title: Text(dev.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  title: Text(
+                    dev.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                   subtitle: Text(
                     '${dev.os} · ${dev.online ? "En ligne" : "Hors ligne"}',
                     style: TextStyle(
                       fontSize: 12,
-                      color: dev.online ? RootMoteTokens.signal : RootMoteTokens.textSecondary,
+                      color: dev.online
+                          ? RootMoteTokens.signal
+                          : RootMoteTokens.textSecondary,
                     ),
                   ),
                   trailing: dev.online
@@ -472,16 +599,19 @@ class _AccountScreenState extends State<AccountScreen> {
                           onPressed: widget.client.isConnecting
                               ? null
                               : () => widget.client.connectInternet(
-                                    cloudUrl: cloud.cloudUrl,
-                                    jwtToken: cloud.token!,
-                                    deviceId: dev.id,
-                                    serverName: dev.name,
-                                  ),
+                                  cloudUrl: cloud.cloudUrl,
+                                  jwtToken: cloud.token!,
+                                  deviceId: dev.id,
+                                  serverName: dev.name,
+                                ),
                           child: const Text('Connecter'),
                         )
                       : IconButton(
                           tooltip: 'Supprimer',
-                          icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 20,
+                          ),
                           onPressed: () => cloud.deleteDevice(dev.id),
                         ),
                 ),

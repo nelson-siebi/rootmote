@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../core/client.dart';
 import '../core/protocol.dart';
 import '../core/theme.dart';
@@ -113,7 +114,9 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
             decoration: BoxDecoration(
               color: RootMoteTokens.dangerDim,
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
-              border: Border.all(color: RootMoteTokens.danger.withValues(alpha: 0.4)),
+              border: Border.all(
+                color: RootMoteTokens.danger.withValues(alpha: 0.4),
+              ),
             ),
             child: const Text(
               'Non connecté — allez dans l’onglet Connexion pour relier votre PC.',
@@ -151,7 +154,9 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                     context: context,
                     backgroundColor: RootMoteTokens.surface,
                     shape: const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(20),
+                      ),
                     ),
                     builder: (ctx) => StatefulBuilder(
                       builder: (ctx, setModal) => Padding(
@@ -165,12 +170,17 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                                 const Expanded(
                                   child: Text(
                                     'Sensibilité du touchpad',
-                                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                                 Text(
                                   '${_sensitivity.toStringAsFixed(1)}×',
-                                  style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal),
+                                  style: RootMoteTokens.tabular.copyWith(
+                                    color: RootMoteTokens.signal,
+                                  ),
                                 ),
                               ],
                             ),
@@ -209,16 +219,24 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                 width: double.infinity,
                 decoration: BoxDecoration(
                   color: RootMoteTokens.surface,
-                  borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+                  borderRadius: BorderRadius.circular(
+                    RootMoteTokens.radiusSurface,
+                  ),
                   border: Border.all(
-                    color: connected ? RootMoteTokens.border : RootMoteTokens.danger.withValues(alpha: 0.3),
+                    color: connected
+                        ? RootMoteTokens.border
+                        : RootMoteTokens.danger.withValues(alpha: 0.3),
                   ),
                 ),
                 child: const Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.touch_app_rounded, size: 36, color: RootMoteTokens.textMuted),
+                      Icon(
+                        Icons.touch_app_rounded,
+                        size: 36,
+                        color: RootMoteTokens.textMuted,
+                      ),
                       SizedBox(height: 8),
                       Text(
                         '1 doigt : Curseur · Tap : Clic gauche\n2 doigts : Défilement · Tap 2 doigts : Clic droit',
@@ -246,7 +264,8 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                 flex: 3,
                 child: _MouseButtonPad(
                   label: 'Clic Gauche',
-                  onState: (down) => widget.client.sendMouseButton(MouseBtn.left, down),
+                  onState: (down) =>
+                      widget.client.sendMouseButton(MouseBtn.left, down),
                 ),
               ),
               const SizedBox(width: 8),
@@ -254,7 +273,8 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                 flex: 2,
                 child: _MouseButtonPad(
                   label: 'Milieu',
-                  onState: (down) => widget.client.sendMouseButton(MouseBtn.middle, down),
+                  onState: (down) =>
+                      widget.client.sendMouseButton(MouseBtn.middle, down),
                 ),
               ),
               const SizedBox(width: 8),
@@ -262,7 +282,8 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                 flex: 3,
                 child: _MouseButtonPad(
                   label: 'Clic Droit',
-                  onState: (down) => widget.client.sendMouseButton(MouseBtn.right, down),
+                  onState: (down) =>
+                      widget.client.sendMouseButton(MouseBtn.right, down),
                 ),
               ),
             ],
@@ -308,7 +329,9 @@ class _MouseButtonPadState extends State<_MouseButtonPad> {
         height: 56,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: _pressed ? RootMoteTokens.signal : RootMoteTokens.surfaceRaised,
+          color: _pressed
+              ? RootMoteTokens.signal
+              : RootMoteTokens.surfaceRaised,
           borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
           border: Border.all(
             color: _pressed ? RootMoteTokens.signal : RootMoteTokens.border,
@@ -319,7 +342,9 @@ class _MouseButtonPadState extends State<_MouseButtonPad> {
           style: TextStyle(
             fontWeight: FontWeight.w600,
             fontSize: 13,
-            color: _pressed ? const Color(0xFF061B14) : RootMoteTokens.textPrimary,
+            color: _pressed
+                ? const Color(0xFF061B14)
+                : RootMoteTokens.textPrimary,
           ),
         ),
       ),

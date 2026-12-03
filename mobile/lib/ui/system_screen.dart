@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../core/client.dart';
 import '../core/theme.dart';
 
@@ -53,12 +55,15 @@ class _SystemScreenState extends State<SystemScreen> {
     final res = await widget.client.callRpc({'cmd': 'clipboard.get'});
     if (!mounted) return;
     if (res['ok'] == true) {
-      final txt = ((res['data'] as Map<String, dynamic>)['text'] ?? '').toString();
+      final txt = ((res['data'] as Map<String, dynamic>)['text'] ?? '')
+          .toString();
       await Clipboard.setData(ClipboardData(text: txt));
       setState(() => _clipboardPreview = txt);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Presse-papiers du PC copié sur votre téléphone !')),
+          const SnackBar(
+            content: Text('Presse-papiers du PC copié sur votre téléphone !'),
+          ),
         );
       }
     } else {
@@ -74,17 +79,24 @@ class _SystemScreenState extends State<SystemScreen> {
     if (txt.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Votre presse-papiers téléphone est vide.')),
+          const SnackBar(
+            content: Text('Votre presse-papiers téléphone est vide.'),
+          ),
         );
       }
       return;
     }
-    final res = await widget.client.callRpc({'cmd': 'clipboard.set', 'text': txt});
+    final res = await widget.client.callRpc({
+      'cmd': 'clipboard.set',
+      'text': txt,
+    });
     if (!mounted) return;
     if (res['ok'] == true) {
       setState(() => _clipboardPreview = txt);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Texte envoyé dans le presse-papiers du PC !')),
+        const SnackBar(
+          content: Text('Texte envoyé dans le presse-papiers du PC !'),
+        ),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -98,9 +110,14 @@ class _SystemScreenState extends State<SystemScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('$label le PC ?'),
-        content: Text('Voulez-vous vraiment exécuter « $label » sur ${widget.client.serverName} ?'),
+        content: Text(
+          'Voulez-vous vraiment exécuter « $label » sur ${widget.client.serverName} ?',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(label),
@@ -109,7 +126,10 @@ class _SystemScreenState extends State<SystemScreen> {
       ),
     );
     if (ok != true) return;
-    final res = await widget.client.callRpc({'cmd': 'sys.power', 'action': action});
+    final res = await widget.client.callRpc({
+      'cmd': 'sys.power',
+      'action': action,
+    });
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -158,10 +178,17 @@ class _SystemScreenState extends State<SystemScreen> {
               margin: const EdgeInsets.only(bottom: 14),
               decoration: BoxDecoration(
                 color: RootMoteTokens.dangerDim,
-                borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
-                border: Border.all(color: RootMoteTokens.danger.withValues(alpha: 0.45)),
+                borderRadius: BorderRadius.circular(
+                  RootMoteTokens.radiusControl,
+                ),
+                border: Border.all(
+                  color: RootMoteTokens.danger.withValues(alpha: 0.45),
+                ),
               ),
-              child: Text(_error!, style: const TextStyle(fontSize: 13, color: Color(0xFFFCA5A5))),
+              child: Text(
+                _error!,
+                style: const TextStyle(fontSize: 13, color: Color(0xFFFCA5A5)),
+              ),
             ),
 
           // Live PC Hardware Telemetry
@@ -173,7 +200,12 @@ class _SystemScreenState extends State<SystemScreen> {
               border: Border.all(color: RootMoteTokens.border),
             ),
             child: _loading && info == null
-                ? const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()))
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: CircularProgressIndicator(),
+                    ),
+                  )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -182,7 +214,10 @@ class _SystemScreenState extends State<SystemScreen> {
                           Expanded(
                             child: Text(
                               (info?['hostname'] ?? 'PC').toString(),
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                           Text(
@@ -197,11 +232,15 @@ class _SystemScreenState extends State<SystemScreen> {
                       const SizedBox(height: 2),
                       Text(
                         (info?['os'] ?? '').toString(),
-                        style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: RootMoteTokens.textSecondary,
+                        ),
                       ),
                       const SizedBox(height: 16),
                       _MeterRow(
-                        label: 'Processeur (${info?['cpu_cores'] ?? '-'} cœurs)',
+                        label:
+                            'Processeur (${info?['cpu_cores'] ?? '-'} cœurs)',
                         valueLabel: '${cpu.toStringAsFixed(1)} %',
                         progress: (cpu / 100.0).clamp(0.0, 1.0),
                       ),
@@ -218,20 +257,28 @@ class _SystemScreenState extends State<SystemScreen> {
                         const SizedBox(height: 10),
                         const Text(
                           'Disques du PC',
-                          style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: RootMoteTokens.textSecondary,
+                          ),
                         ),
                         const SizedBox(height: 8),
                         ...disks.map((d) {
                           final m = d as Map<String, dynamic>;
-                          final tot = (m['total_gb'] as num?)?.toDouble() ?? 1.0;
-                          final free = (m['free_gb'] as num?)?.toDouble() ?? 0.0;
+                          final tot =
+                              (m['total_gb'] as num?)?.toDouble() ?? 1.0;
+                          final free =
+                              (m['free_gb'] as num?)?.toDouble() ?? 0.0;
                           final used = (tot - free).clamp(0.0, tot);
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: _MeterRow(
                               label: (m['mount'] ?? '').toString(),
-                              valueLabel: '${free.toStringAsFixed(1)} Go libres / ${tot.toStringAsFixed(0)} Go',
-                              progress: tot > 0 ? (used / tot).clamp(0.0, 1.0) : 0.0,
+                              valueLabel:
+                                  '${free.toStringAsFixed(1)} Go libres / ${tot.toStringAsFixed(0)} Go',
+                              progress: tot > 0
+                                  ? (used / tot).clamp(0.0, 1.0)
+                                  : 0.0,
                             ),
                           );
                         }),
@@ -291,7 +338,10 @@ class _SystemScreenState extends State<SystemScreen> {
                       _clipboardPreview,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: RootMoteTokens.textSecondary,
+                      ),
                     ),
                   ),
                 ],
@@ -329,7 +379,8 @@ class _SystemScreenState extends State<SystemScreen> {
                     ActionChip(
                       avatar: const Icon(Icons.bedtime_rounded, size: 16),
                       label: const Text('Mettre en veille'),
-                      onPressed: () => _confirmPower('sleep', 'Mettre en veille'),
+                      onPressed: () =>
+                          _confirmPower('sleep', 'Mettre en veille'),
                     ),
                     ActionChip(
                       avatar: const Icon(Icons.restart_alt_rounded, size: 16),
@@ -337,7 +388,11 @@ class _SystemScreenState extends State<SystemScreen> {
                       onPressed: () => _confirmPower('restart', 'Redémarrer'),
                     ),
                     ActionChip(
-                      avatar: const Icon(Icons.power_settings_new_rounded, size: 16, color: RootMoteTokens.danger),
+                      avatar: const Icon(
+                        Icons.power_settings_new_rounded,
+                        size: 16,
+                        color: RootMoteTokens.danger,
+                      ),
                       label: const Text('Éteindre'),
                       onPressed: () => _confirmPower('shutdown', 'Éteindre'),
                     ),

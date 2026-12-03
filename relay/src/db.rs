@@ -16,6 +16,7 @@ pub struct UserRecord {
     pub plan: String,
     pub plan_expires_at: i64,
     pub banned: bool,
+    pub suspended_until: i64,
     pub created_at: i64,
 }
 
@@ -23,6 +24,26 @@ impl UserRecord {
     pub fn is_pro_active(&self) -> bool {
         self.plan == "pro" && (self.plan_expires_at == 0 || self.plan_expires_at > unix_now())
     }
+
+    pub fn is_suspended(&self) -> bool {
+        self.suspended_until > unix_now()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdCampaign {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub cta_label: String,
+    pub target_url: String,
+    pub image_url: String,
+    pub placement: String, // "banner" | "card" | "interstitial"
+    pub accent_color: String,
+    pub active: bool,
+    pub impressions: i64,
+    pub clicks: i64,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -162,8 +183,41 @@ impl Database {
                  subject TEXT NOT NULL,
                  status TEXT NOT NULL,
                  created_at INTEGER NOT NULL
+             );
+
+             CREATE TABLE IF NOT EXISTS ads (
+                 id TEXT PRIMARY KEY,
+                 title TEXT NOT NULL,
+                 subtitle TEXT NOT NULL,
+                 cta_label TEXT NOT NULL DEFAULT 'Découvrir',
+                 target_url TEXT NOT NULL,
+                 image_url TEXT NOT NULL DEFAULT '',
+                 placement TEXT NOT NULL DEFAULT 'banner',
+                 accent_color TEXT NOT NULL DEFAULT '#00E599',
+                 active INTEGER NOT NULL DEFAULT 1,
+                 impressions INTEGER NOT NULL DEFAULT 0,
+                 clicks INTEGER NOT NULL DEFAULT 0,
+                 created_at INTEGER NOT NULL
              );",
         )?;
+
+        // Safe migration for existing databases
+        let _ = conn.execute(
+            "ALTER TABLE users ADD COLUMN suspended_until INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+
+        let ad_count: i64 = conn.query_row("SELECT COUNT(*) FROM ads", [], |r| r.get(0))?;
+        if ad_count == 0 {
+            let now = unix_now();
+            conn.execute(
+                "INSERT INTO ads (id, title, subtitle, cta_label, target_url, image_url, placement, accent_color, active, impressions, clicks, created_at)
+                 VALUES
+                 ('ad_pro_upgrade', 'Passez à RootMote Pro — Zéro pub', 'Connexion Cloud prioritaire, transfert illimité & 4 manettes sans interruption.', 'Activer Pro', '/account', '', 'banner', '#00E599', 1, 0, 0, ?1),
+                 ('ad_nelsius_studio', 'Propulsé par Nelsius Studio Ltd', 'Découvrez nos solutions cloud, paiement Nelsius Pay & outils open-source.', 'Visiter', 'https://github.com/nelson-siebi/rootmote', '', 'card', '#38BDF8', 1, 0, 0, ?1)",
+                params![now],
+            )?;
+        }
 
         // Seed default commercial plans (admin can edit prices anytime)
         let plan_count: i64 =
@@ -187,12 +241,22 @@ impl Database {
             ("github_url", "https://github.com/nelson-siebi/rootmote"),
             ("nelsius_api_url", "https://api.nelsiuspay.com/v1"),
             ("nelsius_api_key", ""),
+            ("nelsius_pay_secret", ""),
             ("nelsius_webhook_secret", ""),
             ("notideus_api_url", "https://api.notideus.com/v1"),
             ("notideus_api_key", ""),
             ("notideus_from_email", "no-reply@rootmote.app"),
+            ("notideus_sender_name", "RootMote by Nelsius Studio"),
             ("ads_enabled", "true"),
+            ("ads_frequency_sec", "180"),
             ("ads_banner_text", "Passez a RootMote Pro (2 000 FCFA/mois) : zero pub & priorite Internet."),
+            ("admob_app_id", ""),
+            ("admob_banner_id", ""),
+            ("admob_interstitial_id", ""),
+            ("google_oauth_client_id", ""),
+            ("github_oauth_client_id", ""),
+            ("seo_description", "RootMote — Contrôlez votre PC depuis votre téléphone via Wi-Fi, USB, Bluetooth ou Internet. Open-source par Nelsius Studio Ltd."),
+            ("seo_keywords", "RootMote, remote desktop, gamepad, manette PC, webcam mobile, Nelsius Studio"),
         ];
         for (k, v) in defaults {
             conn.execute(
@@ -254,7 +318,8 @@ impl Database {
             plan: row.get(5)?,
             plan_expires_at: row.get(6)?,
             banned: row.get::<_, i64>(7)? != 0,
-            created_at: row.get(8)?,
+            suspended_until: row.get(8)?,
+            created_at: row.get(9)?,
         })
     }
 
@@ -262,7 +327,7 @@ impl Database {
         let email_norm = email.trim().to_lowercase();
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, email, display_name, password_hash, role, plan, plan_expires_at, banned, created_at
+            "SELECT id, email, display_name, password_hash, role, plan, plan_expires_at, banned, suspended_until, created_at
              FROM users WHERE email = ?1",
         )?;
         let mut rows = stmt.query(params![email_norm])?;
@@ -276,7 +341,7 @@ impl Database {
     pub fn find_user_by_id(&self, user_id: &str) -> Result<Option<UserRecord>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, email, display_name, password_hash, role, plan, plan_expires_at, banned, created_at
+            "SELECT id, email, display_name, password_hash, role, plan, plan_expires_at, banned, suspended_until, created_at
              FROM users WHERE id = ?1",
         )?;
         let mut rows = stmt.query(params![user_id])?;
@@ -290,7 +355,7 @@ impl Database {
     pub fn list_all_users(&self) -> Result<Vec<UserRecord>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, email, display_name, password_hash, role, plan, plan_expires_at, banned, created_at
+            "SELECT id, email, display_name, password_hash, role, plan, plan_expires_at, banned, suspended_until, created_at
              FROM users ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map([], Self::map_user)?;
@@ -308,6 +373,7 @@ impl Database {
         plan_expires_at: Option<i64>,
         role: Option<&str>,
         banned: Option<bool>,
+        suspended_until: Option<i64>,
     ) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         if let Some(p) = plan {
@@ -328,6 +394,18 @@ impl Database {
                 params![if b { 1 } else { 0 }, user_id],
             )?;
         }
+        if let Some(sus) = suspended_until {
+            conn.execute(
+                "UPDATE users SET suspended_until = ?1 WHERE id = ?2",
+                params![sus, user_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn delete_user(&self, user_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM users WHERE id = ?1", params![user_id])?;
         Ok(())
     }
 
@@ -623,6 +701,96 @@ impl Database {
             out.push(r?);
         }
         Ok(out)
+    }
+
+    pub fn list_ads(&self, only_active: bool) -> Result<Vec<AdCampaign>> {
+        let conn = self.conn.lock().unwrap();
+        let sql = if only_active {
+            "SELECT id, title, subtitle, cta_label, target_url, image_url, placement, accent_color, active, impressions, clicks, created_at FROM ads WHERE active = 1 ORDER BY created_at DESC"
+        } else {
+            "SELECT id, title, subtitle, cta_label, target_url, image_url, placement, accent_color, active, impressions, clicks, created_at FROM ads ORDER BY created_at DESC"
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let rows = stmt.query_map([], |r| {
+            Ok(AdCampaign {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                subtitle: r.get(2)?,
+                cta_label: r.get(3)?,
+                target_url: r.get(4)?,
+                image_url: r.get(5)?,
+                placement: r.get(6)?,
+                accent_color: r.get(7)?,
+                active: r.get::<_, i64>(8)? != 0,
+                impressions: r.get(9)?,
+                clicks: r.get(10)?,
+                created_at: r.get(11)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_ad(&self, ad: &AdCampaign) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let id = if ad.id.trim().is_empty() {
+            uuid::Uuid::new_v4().to_string()
+        } else {
+            ad.id.clone()
+        };
+        let created = if ad.created_at == 0 {
+            unix_now()
+        } else {
+            ad.created_at
+        };
+        conn.execute(
+            "INSERT INTO ads (id, title, subtitle, cta_label, target_url, image_url, placement, accent_color, active, impressions, clicks, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, 0, ?10)
+             ON CONFLICT(id) DO UPDATE SET
+               title = excluded.title,
+               subtitle = excluded.subtitle,
+               cta_label = excluded.cta_label,
+               target_url = excluded.target_url,
+               image_url = excluded.image_url,
+               placement = excluded.placement,
+               accent_color = excluded.accent_color,
+               active = excluded.active",
+            params![
+                id,
+                ad.title,
+                ad.subtitle,
+                ad.cta_label,
+                ad.target_url,
+                ad.image_url,
+                ad.placement,
+                ad.accent_color,
+                if ad.active { 1 } else { 0 },
+                created
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_ad(&self, id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM ads WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn track_ad_event(&self, id: &str, event: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        if event == "click" {
+            conn.execute("UPDATE ads SET clicks = clicks + 1 WHERE id = ?1", params![id])?;
+        } else {
+            conn.execute(
+                "UPDATE ads SET impressions = impressions + 1 WHERE id = ?1",
+                params![id],
+            )?;
+        }
+        Ok(())
     }
 }
 

@@ -609,6 +609,7 @@ fn push_mobile_camera_frame(media: &LiveMediaState, jpeg_b64: &str) -> Result<Va
     Ok(json!({ "ok": true }))
 }
 
+#[cfg(target_os = "windows")]
 fn capture_pc_webcam(quality: u8, max_width: u32) -> Result<Value, String> {
     use nokhwa::pixel_format::RgbFormat;
     use nokhwa::utils::{CameraIndex, RequestedFormat, RequestedFormatType};
@@ -663,5 +664,38 @@ fn capture_pc_webcam(quality: u8, max_width: u32) -> Result<Value, String> {
         "width": rgb.width(),
         "height": rgb.height(),
         "jpeg_b64": B64.encode(&jpeg_bytes),
+    }))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn capture_pc_webcam(_quality: u8, _max_width: u32) -> Result<Value, String> {
+    let out = Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "v4l2",
+            "-video_size",
+            "640x480",
+            "-i",
+            "/dev/video0",
+            "-frames:v",
+            "1",
+            "-f",
+            "image2pipe",
+            "-vcodec",
+            "mjpeg",
+            "-",
+        ])
+        .output()
+        .map_err(|_| "Installez ffmpeg pour capturer la webcam Linux (/dev/video0)".to_string())?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return Err("Webcam Linux (/dev/video0) introuvable ou occupée".to_string());
+    }
+    Ok(json!({
+        "width": 640,
+        "height": 480,
+        "jpeg_b64": B64.encode(&out.stdout),
     }))
 }

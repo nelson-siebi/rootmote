@@ -10,7 +10,7 @@ use axum::{
     Json, Router,
 };
 use clap::Parser;
-use db::{Database, PricingPlan, PromoCode};
+use db::{AdCampaign, Database, PricingPlan, PromoCode};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tower_http::cors::{Any, CorsLayer};
@@ -118,6 +118,12 @@ struct AdminUpdateUserReq {
     plan_days: Option<i64>,
     role: Option<String>,
     banned: Option<bool>,
+    suspended_days: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct AdTrackReq {
+    event: String, // "impression" | "click"
 }
 
 #[derive(Deserialize)]
@@ -169,8 +175,10 @@ async fn main() -> anyhow::Result<()> {
                 )
             }),
         )
-        // Public config & plans (used by Mobile app for pricing & free-tier ads)
+        // Public config, plans & ads (used by Mobile app & Web for pricing & free-tier ads)
         .route("/api/public/config", get(public_config))
+        .route("/api/public/ads", get(public_ads))
+        .route("/api/public/ads/:id/track", post(public_track_ad))
         .route("/api/plans", get(public_plans))
         // Auth
         .route("/api/auth/register", post(register))
@@ -185,7 +193,9 @@ async fn main() -> anyhow::Result<()> {
         // Admin APIs (protected by role == 'admin')
         .route("/api/admin/overview", get(admin_overview))
         .route("/api/admin/users", get(admin_users))
-        .route("/api/admin/users/:id", put(admin_update_user))
+        .route("/api/admin/users/:id", put(admin_update_user).delete(admin_delete_user))
+        .route("/api/admin/ads", get(admin_list_ads).post(admin_upsert_ad))
+        .route("/api/admin/ads/:id", delete(admin_delete_ad))
         .route("/api/admin/plans", post(admin_upsert_plan))
         .route("/api/admin/promos", get(admin_list_promos).post(admin_upsert_promo))
         .route("/api/admin/payments", get(admin_list_payments))
@@ -228,7 +238,10 @@ fn extract_user(headers: &HeaderMap, st: &AppState) -> Result<db::UserRecord, Ap
         .unwrap_or(None)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "Compte introuvable"))?;
     if user.banned {
-        return Err(err(StatusCode::FORBIDDEN, "Compte suspendu"));
+        return Err(err(StatusCode::FORBIDDEN, "Compte banni par l'administrateur"));
+    }
+    if user.is_suspended() {
+        return Err(err(StatusCode::FORBIDDEN, "Compte temporairement suspendu"));
     }
     Ok(user)
 }
@@ -249,12 +262,46 @@ async fn public_config(State(st): State<AppState>) -> Json<serde_json::Value> {
         "contact_email": settings.get("contact_email").cloned().unwrap_or_else(|| "contact@rootmote.app".into()),
         "github_url": settings.get("github_url").cloned().unwrap_or_else(|| "https://github.com/nelson-siebi/rootmote".into()),
         "ads_enabled": settings.get("ads_enabled").map(|v| v == "true").unwrap_or(true),
+        "ads_frequency_sec": settings.get("ads_frequency_sec").and_then(|s| s.parse::<i64>().ok()).unwrap_or(180),
         "ads_banner_text": settings.get("ads_banner_text").cloned().unwrap_or_default(),
+        "admob_app_id": settings.get("admob_app_id").cloned().unwrap_or_default(),
+        "admob_banner_id": settings.get("admob_banner_id").cloned().unwrap_or_default(),
+        "admob_interstitial_id": settings.get("admob_interstitial_id").cloned().unwrap_or_default(),
+        "seo_description": settings.get("seo_description").cloned().unwrap_or_default(),
+        "seo_keywords": settings.get("seo_keywords").cloned().unwrap_or_default(),
         "currency": "XOF",
         "payment_provider": "Nelsius Pay",
         "email_provider": "Notideus",
         "publisher": "Nelsius Studio Ltd."
     }))
+}
+
+async fn public_ads(State(st): State<AppState>) -> Json<serde_json::Value> {
+    let settings = st.db.get_settings().unwrap_or_default();
+    let enabled = settings.get("ads_enabled").map(|v| v == "true").unwrap_or(true);
+    let freq = settings
+        .get("ads_frequency_sec")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(180);
+    let ads = if enabled {
+        st.db.list_ads(true).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    Json(serde_json::json!({
+        "ads_enabled": enabled,
+        "ads_frequency_sec": freq,
+        "ads": ads,
+    }))
+}
+
+async fn public_track_ad(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<AdTrackReq>,
+) -> StatusCode {
+    let _ = st.db.track_ad_event(&id, &req.event);
+    StatusCode::OK
 }
 
 async fn public_plans(State(st): State<AppState>) -> Json<Vec<PricingPlan>> {
@@ -308,7 +355,10 @@ async fn login(
         .unwrap_or(None)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "Identifiants incorrects"))?;
     if user.banned {
-        return Err(err(StatusCode::FORBIDDEN, "Ce compte a été suspendu"));
+        return Err(err(StatusCode::FORBIDDEN, "Ce compte a été banni"));
+    }
+    if user.is_suspended() {
+        return Err(err(StatusCode::FORBIDDEN, "Ce compte est temporairement suspendu"));
     }
     if !auth::verify_password(&req.password, &user.password_hash) {
         return Err(err(StatusCode::UNAUTHORIZED, "Identifiants incorrects"));
@@ -476,8 +526,66 @@ async fn admin_update_user(
 ) -> Result<StatusCode, ApiErr> {
     let _ = require_admin(&headers, &st)?;
     let exp = req.plan_days.map(|d| db::unix_now() + d * 86_400);
+    let sus = req.suspended_days.map(|d| {
+        if d <= 0 {
+            0
+        } else {
+            db::unix_now() + d * 86_400
+        }
+    });
     st.db
-        .update_user_admin(&id, req.plan.as_deref(), exp, req.role.as_deref(), req.banned)
+        .update_user_admin(
+            &id,
+            req.plan.as_deref(),
+            exp,
+            req.role.as_deref(),
+            req.banned,
+            sus,
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
+async fn admin_delete_user(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    st.db
+        .delete_user(&id)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
+async fn admin_list_ads(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<AdCampaign>>, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    Ok(Json(st.db.list_ads(false).unwrap_or_default()))
+}
+
+async fn admin_upsert_ad(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(ad): Json<AdCampaign>,
+) -> Result<StatusCode, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    st.db
+        .upsert_ad(&ad)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::OK)
+}
+
+async fn admin_delete_ad(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiErr> {
+    let _ = require_admin(&headers, &st)?;
+    st.db
+        .delete_ad(&id)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(StatusCode::OK)
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../core/theme.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -17,22 +18,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _SlideData(
       icon: Icons.hub_rounded,
       title: 'Connectez votre PC en 1 clic',
-      body:
-          'Détection automatique sur Wi-Fi, câble USB (< 1 ms), Bluetooth sans Wi-Fi ou accès à distance via Internet.',
+      body: 'Détection automatique sur Wi-Fi, câble USB (< 1 ms), Bluetooth sans Wi-Fi ou accès à distance via Internet.',
       accent: RootMoteTokens.signal,
     ),
     _SlideData(
       icon: Icons.sports_esports_rounded,
       title: 'Souris, Clavier & 4 Manettes',
-      body:
-          'Touchpad 0 ms, frappe directe avec votre clavier téléphone, raccourcis personnalisés et manettes Xbox, DualSense ou Volant jusqu’à 4 joueurs.',
+      body: 'Touchpad 0 ms, frappe directe avec votre clavier téléphone, raccourcis personnalisés et manettes Xbox, DualSense ou Volant jusqu’à 4 joueurs.',
       accent: Color(0xFF38BDF8),
     ),
     _SlideData(
       icon: Icons.devices_other_rounded,
       title: 'Écran, Fichiers & Caméra Live',
-      body:
-          'Pilotez l’écran du PC au doigt, transférez vos fichiers avec reprise après coupure et transformez votre téléphone en webcam sans fil.',
+      body: 'Pilotez l’écran du PC au doigt, transférez vos fichiers avec reprise après coupure et transformez votre téléphone en webcam sans fil.',
       accent: RootMoteTokens.amber,
     ),
   ];

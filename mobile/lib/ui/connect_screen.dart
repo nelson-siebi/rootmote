@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+
 import '../core/client.dart';
 import '../core/protocol.dart';
 import '../core/theme.dart';
@@ -31,16 +32,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final granted = await widget.client.requestCameraPermission();
     if (!granted && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Autorisez la caméra puis réessayez.'),
-        ),
+        const SnackBar(content: Text('Autorisez la caméra puis réessayez.')),
       );
       return;
     }
     if (!mounted) return;
-    final result = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => const _QrScannerPage()),
-    );
+    final result = await Navigator.of(
+      context,
+    ).push<String>(MaterialPageRoute(builder: (_) => const _QrScannerPage()));
     if (result == null) return;
     final parsed = PairingUri.parse(result);
     if (parsed == null) {
@@ -179,7 +178,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
               }
             }
 
-            if (loading && devices.isEmpty && status == 'Recherche des appareils appairés...') {
+            if (loading &&
+                devices.isEmpty &&
+                status == 'Recherche des appareils appairés...') {
               Future.microtask(scan);
             }
 
@@ -194,7 +195,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       const Expanded(
                         child: Text(
                           'Bluetooth',
-                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                       TextButton.icon(
@@ -211,7 +215,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   const SizedBox(height: 10),
                   Text(
                     status,
-                    style: const TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: RootMoteTokens.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   if (devices.isEmpty && !loading)
@@ -219,7 +226,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       width: double.infinity,
                       child: OutlinedButton.icon(
                         onPressed: widget.client.openBluetoothSettings,
-                        icon: const Icon(Icons.settings_bluetooth_rounded, size: 18),
+                        icon: const Icon(
+                          Icons.settings_bluetooth_rounded,
+                          size: 18,
+                        ),
                         label: const Text('Ouvrir les réglages Bluetooth'),
                       ),
                     )
@@ -277,7 +287,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
           client.isConnected
               ? 'Connecté à ${client.serverName} · ${client.playerName}'
               : 'Pseudo : ${client.playerName} · Sélectionnez un PC.',
-          style: const TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary),
+          style: const TextStyle(
+            fontSize: 13,
+            color: RootMoteTokens.textSecondary,
+          ),
         ),
 
         const SizedBox(height: 22),
@@ -289,11 +302,17 @@ class _ConnectScreenState extends State<ConnectScreen> {
             decoration: BoxDecoration(
               color: RootMoteTokens.signalDim,
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-              border: Border.all(color: RootMoteTokens.signal.withValues(alpha: 0.55)),
+              border: Border.all(
+                color: RootMoteTokens.signal.withValues(alpha: 0.55),
+              ),
             ),
             child: Row(
               children: [
-                const Icon(Icons.check_circle_rounded, color: RootMoteTokens.signal, size: 28),
+                const Icon(
+                  Icons.check_circle_rounded,
+                  color: RootMoteTokens.signal,
+                  size: 28,
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -301,7 +320,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     children: [
                       Text(
                         client.serverName,
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -351,12 +373,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
                           children: [
                             Text(
                               'Recherche d’un PC sur votre Wi-Fi...',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                             SizedBox(height: 2),
                             Text(
                               'Lancez Lancer-RootMote.bat sur Windows ou rootmote-server sur Linux.',
-                              style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: RootMoteTokens.textSecondary,
+                              ),
                             ),
                           ],
                         ),
@@ -386,7 +414,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                 children: [
                                   Text(
                                     pc.name,
-                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                   Text(
                                     pc.ip,
@@ -402,12 +433,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
                               onPressed: client.isConnecting
                                   ? null
                                   : () => client.connectWifi(
-                                        ip: pc.ip,
-                                        tcpPort: pc.tcpPort,
-                                        udpPort: pc.udpPort,
-                                        pin: pc.pin,
-                                        serverName: pc.name,
-                                      ),
+                                      ip: pc.ip,
+                                      tcpPort: pc.tcpPort,
+                                      udpPort: pc.udpPort,
+                                      pin: pc.pin,
+                                      serverName: pc.name,
+                                    ),
                               child: const Text('Connecter'),
                             ),
                           ],
@@ -424,7 +455,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
             decoration: BoxDecoration(
               color: RootMoteTokens.dangerDim,
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
-              border: Border.all(color: RootMoteTokens.danger.withValues(alpha: 0.45)),
+              border: Border.all(
+                color: RootMoteTokens.danger.withValues(alpha: 0.45),
+              ),
             ),
             child: Text(
               client.error!,
@@ -437,7 +470,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
         const Text(
           'Autres modes de connexion',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: RootMoteTokens.textSecondary),
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: RootMoteTokens.textSecondary,
+          ),
         ),
         const SizedBox(height: 12),
 
@@ -457,9 +494,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
               onTap: client.isConnecting
                   ? null
                   : () => client.connectUsb(
-                        tcpPort: int.tryParse(_tcpCtrl.text) ?? 9876,
-                        pin: int.tryParse(_pinCtrl.text) ?? 0,
-                      ),
+                      tcpPort: int.tryParse(_tcpCtrl.text) ?? 9876,
+                      pin: int.tryParse(_pinCtrl.text) ?? 0,
+                    ),
             ),
             _ModeTile(
               icon: Icons.qr_code_scanner_rounded,
@@ -517,8 +554,17 @@ class _ModeTile extends StatelessWidget {
           children: [
             Icon(icon, color: RootMoteTokens.signal, size: 22),
             const Spacer(),
-            Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-            Text(subtitle, style: const TextStyle(fontSize: 11, color: RootMoteTokens.textSecondary)),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+            Text(
+              subtitle,
+              style: const TextStyle(
+                fontSize: 11,
+                color: RootMoteTokens.textSecondary,
+              ),
+            ),
           ],
         ),
       ),
@@ -566,7 +612,9 @@ class _QrScannerPageState extends State<_QrScannerPage> {
         actions: [
           IconButton(
             tooltip: 'Lampe torche',
-            icon: Icon(_torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded),
+            icon: Icon(
+              _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+            ),
             onPressed: () {
               setState(() => _torchOn = !_torchOn);
               _controller.toggleTorch();
@@ -588,7 +636,11 @@ class _QrScannerPageState extends State<_QrScannerPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.videocam_off_rounded, size: 48, color: RootMoteTokens.danger),
+                  const Icon(
+                    Icons.videocam_off_rounded,
+                    size: 48,
+                    color: RootMoteTokens.danger,
+                  ),
                   const SizedBox(height: 12),
                   const Text(
                     'Caméra non initialisée',
@@ -597,7 +649,10 @@ class _QrScannerPageState extends State<_QrScannerPage> {
                   const SizedBox(height: 6),
                   Text(
                     '(${error.errorCode.name})',
-                    style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: RootMoteTokens.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   FilledButton.icon(

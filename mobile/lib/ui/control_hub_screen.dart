@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../core/client.dart';
 import '../core/theme.dart';
 import 'gamepad_screen.dart';
@@ -31,10 +32,11 @@ class _ControlHubScreenState extends State<ControlHubScreen> {
             child: SegmentedButton<_ControlView>(
               showSelectedIcon: false,
               style: ButtonStyle(
-                backgroundColor: WidgetStateProperty.resolveWith((s) =>
-                    s.contains(WidgetState.selected)
-                        ? RootMoteTokens.surfaceRaised
-                        : RootMoteTokens.surface),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (s) => s.contains(WidgetState.selected)
+                      ? RootMoteTokens.surfaceRaised
+                      : RootMoteTokens.surface,
+                ),
                 side: const WidgetStatePropertyAll(
                   BorderSide(color: RootMoteTokens.border),
                 ),

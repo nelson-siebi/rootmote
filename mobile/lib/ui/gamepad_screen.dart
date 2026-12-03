@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sensors_plus/sensors_plus.dart';
+
 import '../core/client.dart';
 import '../core/protocol.dart';
 import '../core/theme.dart';
@@ -33,16 +35,16 @@ class GamepadProfile {
   });
 
   String get styleLabel => switch (style) {
-        GamepadStyle.xbox => 'Xbox',
-        GamepadStyle.playstation => 'DualSense',
-        GamepadStyle.racing => 'Volant Course',
-      };
+    GamepadStyle.xbox => 'Xbox',
+    GamepadStyle.playstation => 'DualSense',
+    GamepadStyle.racing => 'Volant Course',
+  };
 
   IconData get icon => switch (style) {
-        GamepadStyle.xbox => Icons.sports_esports_rounded,
-        GamepadStyle.playstation => Icons.gamepad_rounded,
-        GamepadStyle.racing => Icons.directions_car_rounded,
-      };
+    GamepadStyle.xbox => Icons.sports_esports_rounded,
+    GamepadStyle.playstation => Icons.gamepad_rounded,
+    GamepadStyle.racing => Icons.directions_car_rounded,
+  };
 }
 
 /// Hub Manettes : choisir, créer ou configurer une manette AVANT de jouer en plein écran Paysage.
@@ -57,7 +59,10 @@ class GamepadScreen extends StatefulWidget {
 class _GamepadScreenState extends State<GamepadScreen> {
   final List<GamepadProfile> _profiles = [
     GamepadProfile(name: 'Xbox Series', style: GamepadStyle.xbox),
-    GamepadProfile(name: 'PlayStation DualSense', style: GamepadStyle.playstation),
+    GamepadProfile(
+      name: 'PlayStation DualSense',
+      style: GamepadStyle.playstation,
+    ),
     GamepadProfile(
       name: 'Volant Course (Gyro)',
       style: GamepadStyle.racing,
@@ -79,7 +84,8 @@ class _GamepadScreenState extends State<GamepadScreen> {
   }
 
   Future<void> _openProfileEditor({GamepadProfile? existing}) async {
-    final draft = existing ??
+    final draft =
+        existing ??
         GamepadProfile(
           name: 'Ma Manette ${_profiles.length + 1}',
           style: GamepadStyle.xbox,
@@ -115,8 +121,13 @@ class _GamepadScreenState extends State<GamepadScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  existing == null ? 'Créer une manette' : 'Configurer ${existing.name}',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  existing == null
+                      ? 'Créer une manette'
+                      : 'Configurer ${existing.name}',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 14),
                 TextField(
@@ -124,16 +135,31 @@ class _GamepadScreenState extends State<GamepadScreen> {
                   decoration: const InputDecoration(labelText: 'Nom du profil'),
                 ),
                 const SizedBox(height: 14),
-                const Text('Type de manette', style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary)),
+                const Text(
+                  'Type de manette',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: RootMoteTokens.textSecondary,
+                  ),
+                ),
                 const SizedBox(height: 6),
                 SizedBox(
                   width: double.infinity,
                   child: SegmentedButton<GamepadStyle>(
                     showSelectedIcon: false,
                     segments: const [
-                      ButtonSegment(value: GamepadStyle.xbox, label: Text('Xbox')),
-                      ButtonSegment(value: GamepadStyle.playstation, label: Text('DualSense')),
-                      ButtonSegment(value: GamepadStyle.racing, label: Text('Volant')),
+                      ButtonSegment(
+                        value: GamepadStyle.xbox,
+                        label: Text('Xbox'),
+                      ),
+                      ButtonSegment(
+                        value: GamepadStyle.playstation,
+                        label: Text('DualSense'),
+                      ),
+                      ButtonSegment(
+                        value: GamepadStyle.racing,
+                        label: Text('Volant'),
+                      ),
                     ],
                     selected: {style},
                     onSelectionChanged: (s) => setModal(() => style = s.first),
@@ -143,7 +169,12 @@ class _GamepadScreenState extends State<GamepadScreen> {
                 Row(
                   children: [
                     const Expanded(child: Text('Sensibilité')),
-                    Text('${sens.toStringAsFixed(1)}×', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                    Text(
+                      '${sens.toStringAsFixed(1)}×',
+                      style: RootMoteTokens.tabular.copyWith(
+                        color: RootMoteTokens.signal,
+                      ),
+                    ),
                   ],
                 ),
                 Slider(
@@ -156,7 +187,12 @@ class _GamepadScreenState extends State<GamepadScreen> {
                 Row(
                   children: [
                     const Expanded(child: Text('Zone morte')),
-                    Text('${(dz * 100).round()}%', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                    Text(
+                      '${(dz * 100).round()}%',
+                      style: RootMoteTokens.tabular.copyWith(
+                        color: RootMoteTokens.signal,
+                      ),
+                    ),
                   ],
                 ),
                 Slider(
@@ -169,7 +205,12 @@ class _GamepadScreenState extends State<GamepadScreen> {
                 Row(
                   children: [
                     const Expanded(child: Text('Taille des boutons')),
-                    Text('${(scale * 100).round()}%', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                    Text(
+                      '${(scale * 100).round()}%',
+                      style: RootMoteTokens.tabular.copyWith(
+                        color: RootMoteTokens.signal,
+                      ),
+                    ),
                   ],
                 ),
                 Slider(
@@ -202,11 +243,18 @@ class _GamepadScreenState extends State<GamepadScreen> {
                     SegmentedButton<GyroMode>(
                       showSelectedIcon: false,
                       segments: const [
-                        ButtonSegment(value: GyroMode.rightStick, label: Text('Gyro → Stick Droit')),
-                        ButtonSegment(value: GyroMode.mouse, label: Text('Gyro → Souris')),
+                        ButtonSegment(
+                          value: GyroMode.rightStick,
+                          label: Text('Gyro → Stick Droit'),
+                        ),
+                        ButtonSegment(
+                          value: GyroMode.mouse,
+                          label: Text('Gyro → Souris'),
+                        ),
                       ],
                       selected: {gyroMode},
-                      onSelectionChanged: (s) => setModal(() => gyroMode = s.first),
+                      onSelectionChanged: (s) =>
+                          setModal(() => gyroMode = s.first),
                     ),
                 ],
                 const SizedBox(height: 16),
@@ -227,7 +275,9 @@ class _GamepadScreenState extends State<GamepadScreen> {
     if (saved == true && mounted) {
       setState(() {
         draft
-          ..name = nameCtrl.text.trim().isEmpty ? draft.name : nameCtrl.text.trim()
+          ..name = nameCtrl.text.trim().isEmpty
+              ? draft.name
+              : nameCtrl.text.trim()
           ..style = style
           ..sensitivity = sens
           ..deadzone = dz
@@ -274,12 +324,19 @@ class _GamepadScreenState extends State<GamepadScreen> {
                 children: [
                   const Text(
                     'Manettes virtuelles',
-                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     'Choisissez ou créez un profil avant de passer en plein écran Paysage.',
-                    style: const TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: RootMoteTokens.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -289,7 +346,10 @@ class _GamepadScreenState extends State<GamepadScreen> {
               borderRadius: BorderRadius.circular(20),
               onTap: widget.client.regeneratePlayerName,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: pColor.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(20),
@@ -322,11 +382,16 @@ class _GamepadScreenState extends State<GamepadScreen> {
             decoration: BoxDecoration(
               color: RootMoteTokens.surface,
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
-              border: Border.all(color: RootMoteTokens.signal.withValues(alpha: 0.45)),
+              border: Border.all(
+                color: RootMoteTokens.signal.withValues(alpha: 0.45),
+              ),
             ),
             child: const Text(
               'Mode Universel actif (sans pilote : WASD, Souris, Clics, Espace). Pour une vraie manette Xbox XInput multi-joueurs J1–J4 sur Windows, installez ViGEmBus.',
-              style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+              style: TextStyle(
+                fontSize: 12,
+                color: RootMoteTokens.textSecondary,
+              ),
             ),
           ),
         ],
@@ -379,25 +444,37 @@ class _GamepadScreenState extends State<GamepadScreen> {
                     children: [
                       Text(
                         p.name,
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       const SizedBox(height: 3),
                       Text(
                         '${p.styleLabel} · ${p.sensitivity.toStringAsFixed(1)}×${p.gyroEnabled ? " · Gyro" : ""}',
-                        style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: RootMoteTokens.textSecondary,
+                        ),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
                   tooltip: 'Modifier',
-                  icon: const Icon(Icons.tune_rounded, color: RootMoteTokens.textSecondary),
+                  icon: const Icon(
+                    Icons.tune_rounded,
+                    color: RootMoteTokens.textSecondary,
+                  ),
                   onPressed: () => _openProfileEditor(existing: p),
                 ),
                 if (idx >= 3)
                   IconButton(
                     tooltip: 'Supprimer',
-                    icon: const Icon(Icons.delete_outline_rounded, color: RootMoteTokens.danger),
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: RootMoteTokens.danger,
+                    ),
                     onPressed: () => setState(() => _profiles.removeAt(idx)),
                   ),
                 const SizedBox(width: 4),
@@ -456,27 +533,28 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
     _accelSub = null;
 
     if (widget.profile.style == GamepadStyle.racing) {
-      _accelSub = accelerometerEventStream(
-        samplingPeriod: const Duration(milliseconds: 16),
-      ).listen((ev) {
-        final raw = (ev.y / 6.5).clamp(-1.0, 1.0);
-        final steered = applyRadialDeadzone(raw, widget.profile.deadzone);
-        _state.lx = (steered * 32767).round();
-        _emit();
-        if (mounted) setState(() => _wheelAngle = steered * 1.25);
-      });
+      _accelSub =
+          accelerometerEventStream(
+            samplingPeriod: const Duration(milliseconds: 16),
+          ).listen((ev) {
+            final raw = (ev.y / 6.5).clamp(-1.0, 1.0);
+            final steered = applyRadialDeadzone(raw, widget.profile.deadzone);
+            _state.lx = (steered * 32767).round();
+            _emit();
+            if (mounted) setState(() => _wheelAngle = steered * 1.25);
+          });
     } else if (widget.profile.gyroEnabled) {
-      _gyroSub = gyroscopeEventStream(
-        samplingPeriod: const Duration(milliseconds: 12),
-      ).listen((ev) {
-        final s = widget.profile.sensitivity;
-        final gx = (ev.x * 100 * s).round();
-        final gy = (ev.y * 100 * s).round();
-        final gz = (ev.z * 100 * s).round();
-        if (gx.abs() > 2 || gy.abs() > 2 || gz.abs() > 2) {
-          widget.client.sendGyro(gx, gy, gz, widget.profile.gyroMode);
-        }
-      });
+      _gyroSub =
+          gyroscopeEventStream(samplingPeriod: const Duration(milliseconds: 12))
+              .listen((ev) {
+                final s = widget.profile.sensitivity;
+                final gx = (ev.x * 100 * s).round();
+                final gy = (ev.y * 100 * s).round();
+                final gz = (ev.z * 100 * s).round();
+                if (gx.abs() > 2 || gy.abs() > 2 || gz.abs() > 2) {
+                  widget.client.sendGyro(gx, gy, gz, widget.profile.gyroMode);
+                }
+              });
     }
   }
 
@@ -527,7 +605,8 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Vibrations (Haptique)'),
                 value: widget.client.hapticsEnabled,
-                onChanged: (v) => setDlg(() => widget.client.hapticsEnabled = v),
+                onChanged: (v) =>
+                    setDlg(() => widget.client.hapticsEnabled = v),
               ),
             ],
           ),
@@ -572,7 +651,10 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                 Positioned.fill(
                   child: Container(
                     margin: const EdgeInsets.all(6),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [Color(0xFF171B23), Color(0xFF0E1117)],
@@ -580,7 +662,10 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                         end: Alignment.bottomCenter,
                       ),
                       borderRadius: BorderRadius.circular(28),
-                      border: Border.all(color: const Color(0xFF283142), width: 1.5),
+                      border: Border.all(
+                        color: const Color(0xFF283142),
+                        width: 1.5,
+                      ),
                     ),
                     child: Column(
                       children: [
@@ -606,20 +691,34 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                               borderRadius: BorderRadius.circular(20),
                               onTap: _openPauseMenu,
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 6,
+                                ),
                                 decoration: BoxDecoration(
                                   color: RootMoteTokens.surfaceRaised,
                                   borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: widget.playerColor.withValues(alpha: 0.7)),
+                                  border: Border.all(
+                                    color: widget.playerColor.withValues(
+                                      alpha: 0.7,
+                                    ),
+                                  ),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.menu_rounded, size: 15, color: widget.playerColor),
+                                    Icon(
+                                      Icons.menu_rounded,
+                                      size: 15,
+                                      color: widget.playerColor,
+                                    ),
                                     const SizedBox(width: 6),
                                     Text(
                                       '${widget.client.playerName} · ${p.name}',
-                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -708,11 +807,21 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
         Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _MiniPill(isPs ? 'SHARE' : 'VIEW', (d) => _setBtn(GamepadBtn.back, d)),
+            _MiniPill(
+              isPs ? 'SHARE' : 'VIEW',
+              (d) => _setBtn(GamepadBtn.back, d),
+            ),
             const SizedBox(height: 14),
-            _MiniPill(isPs ? 'PS' : 'HOME', (d) => _setBtn(GamepadBtn.guide, d), accent: widget.playerColor),
+            _MiniPill(
+              isPs ? 'PS' : 'HOME',
+              (d) => _setBtn(GamepadBtn.guide, d),
+              accent: widget.playerColor,
+            ),
             const SizedBox(height: 14),
-            _MiniPill(isPs ? 'OPT' : 'MENU', (d) => _setBtn(GamepadBtn.start, d)),
+            _MiniPill(
+              isPs ? 'OPT' : 'MENU',
+              (d) => _setBtn(GamepadBtn.start, d),
+            ),
           ],
         ),
 
@@ -728,14 +837,24 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                   size: stickSize * 0.92,
                   accent: widget.playerColor,
                   onMove: (x, y) {
-                    final sx = applyRadialDeadzone(x * p.sensitivity, p.deadzone);
-                    final sy = applyRadialDeadzone(y * p.sensitivity, p.deadzone);
+                    final sx = applyRadialDeadzone(
+                      x * p.sensitivity,
+                      p.deadzone,
+                    );
+                    final sy = applyRadialDeadzone(
+                      y * p.sensitivity,
+                      p.deadzone,
+                    );
                     _state.rx = (sx * 32767).round();
                     _state.ry = (-sy * 32767).round();
                     _emit();
                   },
                 ),
-              _AcrylicFaceCluster(isPs: isPs, size: clusterSize, onButton: _setBtn),
+              _AcrylicFaceCluster(
+                isPs: isPs,
+                size: clusterSize,
+                onButton: _setBtn,
+              ),
             ],
           ),
         ),
@@ -895,7 +1014,10 @@ class _RealisticThumbstickState extends State<_RealisticThumbstick> {
       _knob = delta;
       _active = true;
     });
-    widget.onMove((delta.dx / maxDist).clamp(-1.0, 1.0), (delta.dy / maxDist).clamp(-1.0, 1.0));
+    widget.onMove(
+      (delta.dx / maxDist).clamp(-1.0, 1.0),
+      (delta.dy / maxDist).clamp(-1.0, 1.0),
+    );
   }
 
   void _reset() {
@@ -921,7 +1043,9 @@ class _RealisticThumbstickState extends State<_RealisticThumbstick> {
           shape: BoxShape.circle,
           color: const Color(0xFF0A0C10),
           border: Border.all(
-            color: _active ? widget.accent.withValues(alpha: 0.7) : const Color(0xFF283142),
+            color: _active
+                ? widget.accent.withValues(alpha: 0.7)
+                : const Color(0xFF283142),
             width: 2,
           ),
         ),
@@ -937,7 +1061,11 @@ class _RealisticThumbstickState extends State<_RealisticThumbstick> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: const RadialGradient(
-                    colors: [Color(0xFF1D222C), Color(0xFF323B4B), Color(0xFF1B202A)],
+                    colors: [
+                      Color(0xFF1D222C),
+                      Color(0xFF323B4B),
+                      Color(0xFF1B202A),
+                    ],
                     stops: [0.0, 0.72, 1.0],
                   ),
                   border: Border.all(
@@ -945,7 +1073,11 @@ class _RealisticThumbstickState extends State<_RealisticThumbstick> {
                     width: 2,
                   ),
                   boxShadow: const [
-                    BoxShadow(color: Colors.black54, offset: Offset(0, 4), blurRadius: 8),
+                    BoxShadow(
+                      color: Colors.black54,
+                      offset: Offset(0, 4),
+                      blurRadius: 8,
+                    ),
                   ],
                 ),
                 child: Text(
@@ -953,7 +1085,9 @@ class _RealisticThumbstickState extends State<_RealisticThumbstick> {
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 12,
-                    color: _active ? widget.accent : RootMoteTokens.textSecondary,
+                    color: _active
+                        ? widget.accent
+                        : RootMoteTokens.textSecondary,
                   ),
                 ),
               ),
@@ -990,19 +1124,35 @@ class _UnifiedCrossDPad extends StatelessWidget {
           ),
           Align(
             alignment: Alignment.topCenter,
-            child: _CrossArm(arm, Icons.keyboard_arrow_up_rounded, (d) => onButton(GamepadBtn.dpadUp, d)),
+            child: _CrossArm(
+              arm,
+              Icons.keyboard_arrow_up_rounded,
+              (d) => onButton(GamepadBtn.dpadUp, d),
+            ),
           ),
           Align(
             alignment: Alignment.bottomCenter,
-            child: _CrossArm(arm, Icons.keyboard_arrow_down_rounded, (d) => onButton(GamepadBtn.dpadDown, d)),
+            child: _CrossArm(
+              arm,
+              Icons.keyboard_arrow_down_rounded,
+              (d) => onButton(GamepadBtn.dpadDown, d),
+            ),
           ),
           Align(
             alignment: Alignment.centerLeft,
-            child: _CrossArm(arm, Icons.keyboard_arrow_left_rounded, (d) => onButton(GamepadBtn.dpadLeft, d)),
+            child: _CrossArm(
+              arm,
+              Icons.keyboard_arrow_left_rounded,
+              (d) => onButton(GamepadBtn.dpadLeft, d),
+            ),
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: _CrossArm(arm, Icons.keyboard_arrow_right_rounded, (d) => onButton(GamepadBtn.dpadRight, d)),
+            child: _CrossArm(
+              arm,
+              Icons.keyboard_arrow_right_rounded,
+              (d) => onButton(GamepadBtn.dpadRight, d),
+            ),
           ),
           Container(
             width: arm * 0.85,
@@ -1066,7 +1216,11 @@ class _AcrylicFaceCluster extends StatelessWidget {
   final bool isPs;
   final double size;
   final void Function(int mask, bool pressed) onButton;
-  const _AcrylicFaceCluster({required this.isPs, required this.size, required this.onButton});
+  const _AcrylicFaceCluster({
+    required this.isPs,
+    required this.size,
+    required this.onButton,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1165,11 +1319,17 @@ class _AcrylicBtnState extends State<_AcrylicBtn> {
                   : const [Color(0xFF2B3344), Color(0xFF131720)],
             ),
             border: Border.all(
-              color: _down ? Colors.white : widget.accent.withValues(alpha: 0.85),
+              color: _down
+                  ? Colors.white
+                  : widget.accent.withValues(alpha: 0.85),
               width: 2,
             ),
             boxShadow: const [
-              BoxShadow(color: Colors.black54, offset: Offset(0, 3), blurRadius: 6),
+              BoxShadow(
+                color: Colors.black54,
+                offset: Offset(0, 3),
+                blurRadius: 6,
+              ),
             ],
           ),
           child: Text(
@@ -1190,7 +1350,11 @@ class _ShoulderBtn extends StatefulWidget {
   final String label;
   final bool wide;
   final ValueChanged<bool> onChanged;
-  const _ShoulderBtn({required this.label, required this.wide, required this.onChanged});
+  const _ShoulderBtn({
+    required this.label,
+    required this.wide,
+    required this.onChanged,
+  });
 
   @override
   State<_ShoulderBtn> createState() => _ShoulderBtnState();
@@ -1218,11 +1382,16 @@ class _ShoulderBtnState extends State<_ShoulderBtn> {
         }
       },
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: widget.wide ? 22 : 16, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.wide ? 22 : 16,
+          vertical: 8,
+        ),
         decoration: BoxDecoration(
           color: _down ? RootMoteTokens.signal : const Color(0xFF232A38),
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: _down ? RootMoteTokens.signal : const Color(0xFF39445A)),
+          border: Border.all(
+            color: _down ? RootMoteTokens.signal : const Color(0xFF39445A),
+          ),
         ),
         child: Text(
           widget.label,
@@ -1280,7 +1449,9 @@ class _MiniPillState extends State<_MiniPill> {
           style: TextStyle(
             fontSize: 10,
             fontWeight: FontWeight.w700,
-            color: _down ? const Color(0xFF061B14) : (widget.accent ?? RootMoteTokens.textSecondary),
+            color: _down
+                ? const Color(0xFF061B14)
+                : (widget.accent ?? RootMoteTokens.textSecondary),
           ),
         ),
       ),
@@ -1292,7 +1463,11 @@ class _MetalPedal extends StatefulWidget {
   final String label;
   final Color accent;
   final ValueChanged<bool> onChanged;
-  const _MetalPedal({required this.label, required this.accent, required this.onChanged});
+  const _MetalPedal({
+    required this.label,
+    required this.accent,
+    required this.onChanged,
+  });
 
   @override
   State<_MetalPedal> createState() => _MetalPedalState();

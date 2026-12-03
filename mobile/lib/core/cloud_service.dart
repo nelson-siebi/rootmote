@@ -1,7 +1,35 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
+class AdCampaign {
+  final String id;
+  final String title;
+  final String subtitle;
+  final String ctaLabel;
+  final String targetUrl;
+  final String placement;
+
+  const AdCampaign({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.ctaLabel,
+    required this.targetUrl,
+    required this.placement,
+  });
+
+  factory AdCampaign.fromJson(Map<String, dynamic> j) => AdCampaign(
+    id: (j['id'] ?? '').toString(),
+    title: (j['title'] ?? '').toString(),
+    subtitle: (j['subtitle'] ?? '').toString(),
+    ctaLabel: (j['cta_label'] ?? 'Découvrir').toString(),
+    targetUrl: (j['target_url'] ?? '/account').toString(),
+    placement: (j['placement'] ?? 'banner').toString(),
+  );
+}
 
 class PricingPlan {
   final String id;
@@ -19,12 +47,12 @@ class PricingPlan {
   });
 
   factory PricingPlan.fromJson(Map<String, dynamic> j) => PricingPlan(
-        id: (j['id'] ?? '').toString(),
-        name: (j['name'] ?? '').toString(),
-        priceXof: (j['price_xof'] as num?)?.toInt() ?? 0,
-        durationDays: (j['duration_days'] as num?)?.toInt() ?? 30,
-        description: (j['description'] ?? '').toString(),
-      );
+    id: (j['id'] ?? '').toString(),
+    name: (j['name'] ?? '').toString(),
+    priceXof: (j['price_xof'] as num?)?.toInt() ?? 0,
+    durationDays: (j['duration_days'] as num?)?.toInt() ?? 30,
+    description: (j['description'] ?? '').toString(),
+  );
 }
 
 class CloudDevice {
@@ -41,11 +69,11 @@ class CloudDevice {
   });
 
   factory CloudDevice.fromJson(Map<String, dynamic> j) => CloudDevice(
-        id: (j['id'] ?? '').toString(),
-        name: (j['name'] ?? 'PC').toString(),
-        os: (j['os'] ?? 'unknown').toString(),
-        online: j['online'] == true,
-      );
+    id: (j['id'] ?? '').toString(),
+    name: (j['name'] ?? 'PC').toString(),
+    os: (j['os'] ?? 'unknown').toString(),
+    online: j['online'] == true,
+  );
 }
 
 class CloudService extends ChangeNotifier {
@@ -60,11 +88,13 @@ class CloudService extends ChangeNotifier {
   String? _displayName;
   String _plan = 'free';
   bool _adsEnabled = true;
-  String _adsBannerText = 'Passez a RootMote Pro (2 000 FCFA/mois) : zero pub & priorite Internet.';
+  String _adsBannerText =
+      'Passez a RootMote Pro (2 000 FCFA/mois) : zero pub & priorite Internet.';
   bool _busy = false;
   String? _error;
   List<CloudDevice> _devices = [];
   List<PricingPlan> _plans = [];
+  List<AdCampaign> _ads = [];
 
   String get cloudUrl => _cloudUrl;
   String? get token => _token;
@@ -79,6 +109,8 @@ class CloudService extends ChangeNotifier {
   String? get error => _error;
   List<CloudDevice> get devices => _devices;
   List<PricingPlan> get plans => _plans;
+  List<AdCampaign> get ads => _ads;
+  AdCampaign? get activeAd => _ads.isNotEmpty ? _ads.first : null;
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -109,9 +141,34 @@ class CloudService extends ChangeNotifier {
           .timeout(const Duration(seconds: 5));
       if (pRes.statusCode == 200) {
         final raw = jsonDecode(pRes.body) as List<dynamic>;
-        _plans = raw.map((e) => PricingPlan.fromJson(e as Map<String, dynamic>)).toList();
+        _plans = raw
+            .map((e) => PricingPlan.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
+      final adRes = await http
+          .get(Uri.parse('$_cloudUrl/api/public/ads'))
+          .timeout(const Duration(seconds: 5));
+      if (adRes.statusCode == 200) {
+        final aj = jsonDecode(adRes.body) as Map<String, dynamic>;
+        _adsEnabled = aj['ads_enabled'] == true;
+        final rawAds = (aj['ads'] as List<dynamic>?) ?? [];
+        _ads = rawAds
+            .map((e) => AdCampaign.fromJson(e as Map<String, dynamic>))
+            .toList();
       }
       notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> trackAdEvent(String adId, String event) async {
+    try {
+      await http
+          .post(
+            Uri.parse('$_cloudUrl/api/public/ads/$adId/track'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'event': event}),
+          )
+          .timeout(const Duration(seconds: 3));
     } catch (_) {}
   }
 
@@ -133,7 +190,8 @@ class CloudService extends ChangeNotifier {
             },
             body: jsonEncode({
               'plan_id': planId,
-              if (promoCode != null && promoCode.trim().isNotEmpty) 'promo_code': promoCode.trim(),
+              if (promoCode != null && promoCode.trim().isNotEmpty)
+                'promo_code': promoCode.trim(),
             }),
           )
           .timeout(const Duration(seconds: 8));
@@ -216,7 +274,8 @@ class CloudService extends ChangeNotifier {
         await fetchDevices();
         return true;
       } else {
-        _error = (data['error'] ?? 'Erreur serveur (${res.statusCode})').toString();
+        _error = (data['error'] ?? 'Erreur serveur (${res.statusCode})')
+            .toString();
       }
     } catch (e) {
       _error = 'Serveur Cloud inaccessible ($_cloudUrl) : $e';
@@ -230,10 +289,12 @@ class CloudService extends ChangeNotifier {
   Future<void> fetchDevices() async {
     if (!isLoggedIn) return;
     try {
-      final res = await http.get(
-        Uri.parse('$_cloudUrl/api/devices'),
-        headers: {'Authorization': 'Bearer $_token'},
-      ).timeout(const Duration(seconds: 6));
+      final res = await http
+          .get(
+            Uri.parse('$_cloudUrl/api/devices'),
+            headers: {'Authorization': 'Bearer $_token'},
+          )
+          .timeout(const Duration(seconds: 6));
 
       if (res.statusCode == 200) {
         final raw = jsonDecode(res.body) as List<dynamic>;

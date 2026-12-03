@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+
 import 'protocol.dart';
 
 enum TransportMode { none, wifi, usb, bluetooth, internet }
@@ -31,6 +33,32 @@ class DiscoveredPc {
     required this.udpPort,
     required this.pin,
     required this.lastSeen,
+  });
+}
+
+class _LastTarget {
+  final TransportMode mode;
+  final String? host;
+  final int tcpPort;
+  final int udpPort;
+  final int pin;
+  final String serverName;
+  final String? btAddress;
+  final String? cloudUrl;
+  final String? jwtToken;
+  final String? deviceId;
+
+  const _LastTarget({
+    required this.mode,
+    this.host,
+    this.tcpPort = 9876,
+    this.udpPort = 0,
+    this.pin = 0,
+    this.serverName = 'RootMote PC',
+    this.btAddress,
+    this.cloudUrl,
+    this.jwtToken,
+    this.deviceId,
   });
 }
 
@@ -103,6 +131,9 @@ class RootMoteClient extends ChangeNotifier {
   }
 
   TransportMode _mode = TransportMode.none;
+  _LastTarget? _lastTarget;
+  bool _userDisconnected = false;
+  DateTime _lastPongAt = DateTime.now();
   bool _connected = false;
   bool _connecting = false;
   String _serverName = '';
@@ -156,12 +187,14 @@ class RootMoteClient extends ChangeNotifier {
     _playerName = _generateRandomCallsign();
     notifyListeners();
   }
+
   int get pingMs => _pingMs;
   bool get hasGamepad => (_capabilities & Capabilities.gamepad) != 0;
   int get playerSlot {
     final s = (_capabilities >> 4) & 0x0F;
     return s > 0 ? s : 1;
   }
+
   bool get hapticsEnabled => _hapticsEnabled;
 
   set hapticsEnabled(bool v) {
@@ -177,6 +210,15 @@ class RootMoteClient extends ChangeNotifier {
     required int pin,
     String serverName = 'RootMote PC',
   }) async {
+    _userDisconnected = false;
+    _lastTarget = _LastTarget(
+      mode: TransportMode.wifi,
+      host: ip,
+      tcpPort: tcpPort,
+      udpPort: udpPort,
+      pin: pin,
+      serverName: serverName,
+    );
     return _connectSocket(
       host: ip,
       tcpPort: tcpPort,
@@ -189,6 +231,15 @@ class RootMoteClient extends ChangeNotifier {
 
   /// Connect over USB (requires PC server running with automatic `adb reverse`)
   Future<bool> connectUsb({int tcpPort = 9876, int pin = 0}) async {
+    _userDisconnected = false;
+    _lastTarget = _LastTarget(
+      mode: TransportMode.usb,
+      host: '127.0.0.1',
+      tcpPort: tcpPort,
+      udpPort: 0,
+      pin: pin,
+      serverName: 'PC via USB',
+    );
     return _connectSocket(
       host: '127.0.0.1',
       tcpPort: tcpPort,
@@ -255,6 +306,7 @@ class RootMoteClient extends ChangeNotifier {
       _serverName = serverName;
       _connected = true;
       _connecting = false;
+      _lastPongAt = DateTime.now();
 
       if (mode == TransportMode.wifi && ack.udpPort > 0) {
         _udpHost = InternetAddress.tryParse(host);
@@ -269,7 +321,8 @@ class RootMoteClient extends ChangeNotifier {
       if (mode == TransportMode.usb) {
         _error = 'Tunnel USB introuvable : vérifiez le câble et acceptez « Autoriser le débogage USB » sur votre téléphone.';
       } else {
-        _error = 'Connexion Wi-Fi impossible ($host:$tcpPort) : vérifiez le même Wi-Fi et le pare-feu Windows.';
+        _error =
+            'Connexion Wi-Fi impossible ($host:$tcpPort) : vérifiez le même Wi-Fi et le pare-feu Windows.';
       }
       _connecting = false;
       await disconnect();
@@ -283,10 +336,12 @@ class RootMoteClient extends ChangeNotifier {
       final List<dynamic>? raw = await _btChannel.invokeMethod('getPaired');
       if (raw == null) return [];
       return raw
-          .map((e) => BluetoothDeviceInfo(
-                name: (e['name'] ?? 'Appareil').toString(),
-                address: (e['address'] ?? '').toString(),
-              ))
+          .map(
+            (e) => BluetoothDeviceInfo(
+              name: (e['name'] ?? 'Appareil').toString(),
+              address: (e['address'] ?? '').toString(),
+            ),
+          )
           .toList();
     } catch (_) {
       return [];
@@ -299,6 +354,13 @@ class RootMoteClient extends ChangeNotifier {
     required String name,
     int pin = 0,
   }) async {
+    _userDisconnected = false;
+    _lastTarget = _LastTarget(
+      mode: TransportMode.bluetooth,
+      btAddress: address,
+      serverName: name,
+      pin: pin,
+    );
     await disconnect();
     _connecting = true;
     _error = null;
@@ -343,6 +405,14 @@ class RootMoteClient extends ChangeNotifier {
     required String deviceId,
     required String serverName,
   }) async {
+    _userDisconnected = false;
+    _lastTarget = _LastTarget(
+      mode: TransportMode.internet,
+      cloudUrl: cloudUrl,
+      jwtToken: jwtToken,
+      deviceId: deviceId,
+      serverName: serverName,
+    );
     await disconnect();
     _connecting = true;
     _error = null;
@@ -353,8 +423,8 @@ class RootMoteClient extends ChangeNotifier {
       final wsBase = base.startsWith('https://')
           ? base.replaceFirst('https://', 'wss://')
           : base.startsWith('http://')
-              ? base.replaceFirst('http://', 'ws://')
-              : base;
+          ? base.replaceFirst('http://', 'ws://')
+          : base;
       final uri = Uri.parse('$wsBase/ws/client/$deviceId?token=$jwtToken');
       final ch = WebSocketChannel.connect(uri);
       await ch.ready.timeout(const Duration(seconds: 6));
@@ -392,6 +462,7 @@ class RootMoteClient extends ChangeNotifier {
       _serverName = serverName;
       _connected = true;
       _connecting = false;
+      _lastPongAt = DateTime.now();
       _startPingLoop();
       notifyListeners();
       return true;
@@ -403,7 +474,57 @@ class RootMoteClient extends ChangeNotifier {
     }
   }
 
-  Future<void> disconnect() async {
+  bool get canAutoReconnect => !_userDisconnected && _lastTarget != null;
+
+  /// Automatically restores the last PC connection after phone sleep or app switching.
+  Future<bool> reconnectIfNeeded() async {
+    if (_userDisconnected || _lastTarget == null || _connecting) return false;
+    final stale =
+        _connected &&
+        _mode != TransportMode.bluetooth &&
+        DateTime.now().difference(_lastPongAt).inSeconds > 8;
+    if (_connected && !stale) {
+      // Send immediate keep-alive ping to verify socket health
+      _sendReliable(
+        ProtocolCodec.encodePing(DateTime.now().microsecondsSinceEpoch),
+      );
+      return true;
+    }
+    final t = _lastTarget!;
+    switch (t.mode) {
+      case TransportMode.wifi:
+        return connectWifi(
+          ip: t.host!,
+          tcpPort: t.tcpPort,
+          udpPort: t.udpPort,
+          pin: t.pin,
+          serverName: t.serverName,
+        );
+      case TransportMode.usb:
+        return connectUsb(tcpPort: t.tcpPort, pin: t.pin);
+      case TransportMode.bluetooth:
+        return connectBluetooth(
+          address: t.btAddress!,
+          name: t.serverName,
+          pin: t.pin,
+        );
+      case TransportMode.internet:
+        return connectInternet(
+          cloudUrl: t.cloudUrl!,
+          jwtToken: t.jwtToken!,
+          deviceId: t.deviceId!,
+          serverName: t.serverName,
+        );
+      case TransportMode.none:
+        return false;
+    }
+  }
+
+  Future<void> disconnect({bool userInitiated = false}) async {
+    if (userInitiated) {
+      _userDisconnected = true;
+      _lastTarget = null;
+    }
     _pingTimer?.cancel();
     _pingTimer = null;
     try {
@@ -446,6 +567,7 @@ class RootMoteClient extends ChangeNotifier {
         _helloCompleter!.complete(decoded);
       }
     } else if (decoded is int) {
+      _lastPongAt = DateTime.now();
       final nowUs = DateTime.now().microsecondsSinceEpoch;
       final rtt = ((nowUs - decoded) / 1000).round();
       if (rtt >= 0 && rtt < 5000) {
@@ -470,14 +592,18 @@ class RootMoteClient extends ChangeNotifier {
   }
 
   void _triggerRumble(RumbleEvent ev) {
-    final intensity = ev.largeMotor > ev.smallMotor ? ev.largeMotor : ev.smallMotor;
+    final intensity = ev.largeMotor > ev.smallMotor
+        ? ev.largeMotor
+        : ev.smallMotor;
     if (intensity == 0) return;
-    _hapticChannel.invokeMethod('vibrate', {
-      'durationMs': ev.durationMs.clamp(15, 1000),
-      'amplitude': intensity.clamp(1, 255),
-    }).catchError((_) {
-      HapticFeedback.mediumImpact();
-    });
+    _hapticChannel
+        .invokeMethod('vibrate', {
+          'durationMs': ev.durationMs.clamp(15, 1000),
+          'amplitude': intensity.clamp(1, 255),
+        })
+        .catchError((_) {
+          HapticFeedback.mediumImpact();
+        });
   }
 
   void _startPingLoop() {
@@ -563,7 +689,10 @@ class RootMoteClient extends ChangeNotifier {
       return await comp.future.timeout(timeout);
     } on TimeoutException {
       _pendingRpc.remove(id);
-      return {'ok': false, 'error': 'Délai dépassé : vérifiez que le serveur PC est à jour.'};
+      return {
+        'ok': false,
+        'error': 'Délai dépassé : vérifiez que le serveur PC est à jour.',
+      };
     }
   }
 }

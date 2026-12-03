@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../core/theme.dart';
 import '../core/transfer_manager.dart';
 
@@ -34,11 +35,16 @@ class _TransfersScreenState extends State<TransfersScreen> {
     String targetDir = 'C:\\Users\\Public\\Downloads';
     final rootsRes = await widget.manager.client.callRpc({'cmd': 'fs.roots'});
     if (rootsRes['ok'] == true) {
-      final roots = ((rootsRes['data'] as Map<String, dynamic>)['roots'] as List<dynamic>?) ?? [];
+      final roots =
+          ((rootsRes['data'] as Map<String, dynamic>)['roots']
+              as List<dynamic>?) ??
+          [];
       for (final r in roots) {
         final m = r as Map<String, dynamic>;
         final n = (m['name'] ?? '').toString().toLowerCase();
-        if (n.contains('téléchargements') || n.contains('downloads') || n.contains('home')) {
+        if (n.contains('téléchargements') ||
+            n.contains('downloads') ||
+            n.contains('home')) {
           targetDir = (m['path'] ?? targetDir).toString();
           break;
         }
@@ -54,14 +60,16 @@ class _TransfersScreenState extends State<TransfersScreen> {
   }
 
   String _statusLabel(TransferTask t) => switch (t.status) {
-        TransferStatus.queued => 'En file',
-        TransferStatus.running => '${(t.speedBps / (1024 * 1024)).toStringAsFixed(2)} Mo/s · ~${t.etaSeconds}s',
-        TransferStatus.paused => 'En pause (reprise exacte prête)',
-        TransferStatus.verifying => 'Vérification SHA-256...',
-        TransferStatus.completed => t.shaVerified ? 'Terminé · SHA-256 vérifié ✓' : 'Terminé',
-        TransferStatus.failed => t.error ?? 'Échec',
-        TransferStatus.cancelled => 'Annulé',
-      };
+    TransferStatus.queued => 'En file',
+    TransferStatus.running =>
+      '${(t.speedBps / (1024 * 1024)).toStringAsFixed(2)} Mo/s · ~${t.etaSeconds}s',
+    TransferStatus.paused => 'En pause (reprise exacte prête)',
+    TransferStatus.verifying => 'Vérification SHA-256...',
+    TransferStatus.completed =>
+      t.shaVerified ? 'Terminé · SHA-256 vérifié ✓' : 'Terminé',
+    TransferStatus.failed => t.error ?? 'Échec',
+    TransferStatus.cancelled => 'Annulé',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -85,17 +93,27 @@ class _TransfersScreenState extends State<TransfersScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.swap_vert_circle_outlined, size: 48, color: RootMoteTokens.textMuted),
+                    const Icon(
+                      Icons.swap_vert_circle_outlined,
+                      size: 48,
+                      color: RootMoteTokens.textMuted,
+                    ),
                     const SizedBox(height: 12),
                     const Text(
                       'Aucun transfert en cours',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     const Text(
                       'Téléchargez un fichier depuis l’Explorateur PC ou envoyez un fichier depuis votre téléphone.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: RootMoteTokens.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: 18),
                     FilledButton.icon(
@@ -119,13 +137,15 @@ class _TransfersScreenState extends State<TransfersScreen> {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: RootMoteTokens.surface,
-                    borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+                    borderRadius: BorderRadius.circular(
+                      RootMoteTokens.radiusSurface,
+                    ),
                     border: Border.all(
                       color: isErr
                           ? RootMoteTokens.danger.withValues(alpha: 0.5)
                           : isDone
-                              ? RootMoteTokens.signal.withValues(alpha: 0.5)
-                              : RootMoteTokens.border,
+                          ? RootMoteTokens.signal.withValues(alpha: 0.5)
+                          : RootMoteTokens.border,
                     ),
                   ),
                   child: Column(
@@ -137,7 +157,9 @@ class _TransfersScreenState extends State<TransfersScreen> {
                             t.direction == TransferDirection.downloadFromPc
                                 ? Icons.download_rounded
                                 : Icons.upload_rounded,
-                            color: isErr ? RootMoteTokens.danger : RootMoteTokens.signal,
+                            color: isErr
+                                ? RootMoteTokens.danger
+                                : RootMoteTokens.signal,
                             size: 20,
                           ),
                           const SizedBox(width: 8),
@@ -146,7 +168,10 @@ class _TransfersScreenState extends State<TransfersScreen> {
                               t.fileName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                           Text(
@@ -162,7 +187,9 @@ class _TransfersScreenState extends State<TransfersScreen> {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(4),
                         child: LinearProgressIndicator(
-                          value: t.status == TransferStatus.verifying ? null : t.progress,
+                          value: t.status == TransferStatus.verifying
+                              ? null
+                              : t.progress,
                           minHeight: 6,
                           backgroundColor: RootMoteTokens.bg,
                         ),
@@ -178,8 +205,8 @@ class _TransfersScreenState extends State<TransfersScreen> {
                                 color: isErr
                                     ? const Color(0xFFFCA5A5)
                                     : isDone
-                                        ? RootMoteTokens.signal
-                                        : RootMoteTokens.textSecondary,
+                                    ? RootMoteTokens.signal
+                                    : RootMoteTokens.textSecondary,
                               ),
                             ),
                           ),
@@ -189,16 +216,26 @@ class _TransfersScreenState extends State<TransfersScreen> {
                               icon: const Icon(Icons.pause_rounded, size: 20),
                               onPressed: () => widget.manager.pause(t),
                             ),
-                          if (t.status == TransferStatus.paused || t.status == TransferStatus.failed)
+                          if (t.status == TransferStatus.paused ||
+                              t.status == TransferStatus.failed)
                             IconButton(
                               tooltip: 'Reprendre / Relancer',
-                              icon: const Icon(Icons.play_arrow_rounded, size: 20, color: RootMoteTokens.signal),
+                              icon: const Icon(
+                                Icons.play_arrow_rounded,
+                                size: 20,
+                                color: RootMoteTokens.signal,
+                              ),
                               onPressed: () => widget.manager.resumeOrRetry(t),
                             ),
-                          if (t.status == TransferStatus.running || t.status == TransferStatus.paused)
+                          if (t.status == TransferStatus.running ||
+                              t.status == TransferStatus.paused)
                             IconButton(
                               tooltip: 'Annuler',
-                              icon: const Icon(Icons.close_rounded, size: 18, color: RootMoteTokens.danger),
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: RootMoteTokens.danger,
+                              ),
                               onPressed: () => widget.manager.cancel(t),
                             ),
                         ],

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'core/client.dart';
 import 'core/cloud_service.dart';
 import 'core/theme.dart';
 import 'core/transfer_manager.dart';
 import 'ui/account_screen.dart';
+import 'ui/ad_banner.dart';
 import 'ui/connect_screen.dart';
 import 'ui/control_hub_screen.dart';
 import 'ui/onboarding_screen.dart';
@@ -15,29 +17,56 @@ void main() {
   runApp(const RootMoteApp());
 }
 
-class RootMoteApp extends StatelessWidget {
+class RootMoteApp extends StatefulWidget {
   const RootMoteApp({super.key});
 
   @override
+  State<RootMoteApp> createState() => _RootMoteAppState();
+}
+
+class _RootMoteAppState extends State<RootMoteApp> {
+  final ThemeController _themeCtrl = ThemeController();
+
+  @override
+  void initState() {
+    super.initState();
+    _themeCtrl.load();
+  }
+
+  @override
+  void dispose() {
+    _themeCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'RootMote',
-      debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.dark,
-      darkTheme: RootMoteTokens.buildTheme(),
-      home: const RootMoteHome(),
+    return ListenableBuilder(
+      listenable: _themeCtrl,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'RootMote',
+          debugShowCheckedModeBanner: false,
+          themeMode: _themeCtrl.mode,
+          theme: RootMoteTokens.buildLightTheme(),
+          darkTheme: RootMoteTokens.buildTheme(),
+          home: RootMoteHome(themeCtrl: _themeCtrl),
+        );
+      },
     );
   }
 }
 
 class RootMoteHome extends StatefulWidget {
-  const RootMoteHome({super.key});
+  final ThemeController themeCtrl;
+  const RootMoteHome({super.key, required this.themeCtrl});
 
   @override
   State<RootMoteHome> createState() => _RootMoteHomeState();
 }
 
-class _RootMoteHomeState extends State<RootMoteHome> {
+class _RootMoteHomeState extends State<RootMoteHome>
+    with WidgetsBindingObserver {
   final RootMoteClient _client = RootMoteClient();
   final CloudService _cloud = CloudService();
   late final TransferManager _transfers = TransferManager(_client);
@@ -45,42 +74,125 @@ class _RootMoteHomeState extends State<RootMoteHome> {
   bool _wasConnected = false;
   bool _showOnboarding = false;
   bool _prefsLoaded = false;
+  bool _authPromptShown = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _client.addListener(_onUpdate);
     _cloud.addListener(_onUpdate);
     _client.startDiscovery();
-    _cloud.init();
-    _checkOnboarding();
+    _initSession();
   }
 
-  Future<void> _checkOnboarding() async {
+  Future<void> _initSession() async {
+    await _cloud.init();
     final prefs = await SharedPreferences.getInstance();
     final done = prefs.getBool('rootmote_onboarded') ?? false;
-    if (mounted) {
-      setState(() {
-        _showOnboarding = !done;
-        _prefsLoaded = true;
-      });
+    if (!mounted) return;
+    setState(() {
+      _showOnboarding = !done;
+      _prefsLoaded = true;
+    });
+    if (done) {
+      _maybePromptAuth();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Automatically restore last PC session after sleep or app switch
+      _client.reconnectIfNeeded();
+      _cloud.fetchPublicConfigAndPlans();
     }
   }
 
   Future<void> _finishOnboarding() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('rootmote_onboarded', true);
-    if (mounted) setState(() => _showOnboarding = false);
+    if (mounted) {
+      setState(() => _showOnboarding = false);
+      _maybePromptAuth();
+    }
+  }
+
+  void _maybePromptAuth() {
+    if (_authPromptShown || _cloud.isLoggedIn) return;
+    _authPromptShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _cloud.isLoggedIn) return;
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) {
+          final signal = RootMoteTokens.signalOf(ctx);
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(22, 4, 22, 26),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.verified_user_outlined, color: signal),
+                    const SizedBox(width: 10),
+                    const Text(
+                      'Connectez votre compte RootMote',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Accédez à vos PC à distance par Internet, synchronisez vos appareils et débloquez l’expérience Pro sans publicité.',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: RootMoteTokens.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Continuer sans compte'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          setState(() => _tabIndex = 3);
+                        },
+                        child: const Text('Se connecter'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    });
   }
 
   void _onUpdate() {
     if (!mounted) return;
     if (_client.isConnected && !_wasConnected) {
-      // Switch cleanly to Control tab on new connection
       _tabIndex = 1;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Connecté à ${_client.serverName} (${_modeLabel(_client.mode)})'),
+          content: Text(
+            'Connecté à ${_client.serverName} (${_modeLabel(_client.mode)})',
+          ),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -91,9 +203,10 @@ class _RootMoteHomeState extends State<RootMoteHome> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _client.removeListener(_onUpdate);
     _cloud.removeListener(_onUpdate);
-    _client.disconnect();
+    _client.disconnect(userInitiated: true);
     _client.dispose();
     _cloud.dispose();
     super.dispose();
@@ -117,7 +230,7 @@ class _RootMoteHomeState extends State<RootMoteHome> {
   @override
   Widget build(BuildContext context) {
     if (!_prefsLoaded) {
-      return const Scaffold(backgroundColor: RootMoteTokens.bg);
+      return Scaffold(backgroundColor: RootMoteTokens.bgOf(context));
     }
     if (_showOnboarding) {
       return OnboardingScreen(onComplete: _finishOnboarding);
@@ -126,25 +239,31 @@ class _RootMoteHomeState extends State<RootMoteHome> {
       ConnectScreen(client: _client),
       ControlHubScreen(client: _client),
       ToolsHubScreen(client: _client, transfers: _transfers),
-      AccountScreen(client: _client, cloud: _cloud),
+      AccountScreen(
+        client: _client,
+        cloud: _cloud,
+        themeCtrl: widget.themeCtrl,
+      ),
     ];
+
+    final signal = RootMoteTokens.signalOf(context);
+    final border = RootMoteTokens.borderOf(context);
 
     return Scaffold(
       appBar: AppBar(
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 1, color: RootMoteTokens.border),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, thickness: 1, color: border),
         ),
         title: Row(
           children: [
-            Container(
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
               width: 9,
               height: 9,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: _client.isConnected
-                    ? RootMoteTokens.signal
-                    : RootMoteTokens.textMuted,
+                color: _client.isConnected ? signal : RootMoteTokens.textMuted,
               ),
             ),
             const SizedBox(width: 10),
@@ -158,7 +277,6 @@ class _RootMoteHomeState extends State<RootMoteHome> {
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                   letterSpacing: -0.2,
-                  color: RootMoteTokens.textPrimary,
                 ),
               ),
             ),
@@ -168,39 +286,53 @@ class _RootMoteHomeState extends State<RootMoteHome> {
           if (_client.isConnected) ...[
             Center(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
-                  color: RootMoteTokens.signalDim,
+                  color: signal.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: RootMoteTokens.signal.withValues(alpha: 0.35),
-                  ),
+                  border: Border.all(color: signal.withValues(alpha: 0.35)),
                 ),
                 child: Text(
                   '${_client.pingMs} ms',
                   style: RootMoteTokens.tabular.copyWith(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: RootMoteTokens.signal,
+                    color: signal,
                   ),
                 ),
               ),
             ),
             IconButton(
               tooltip: 'Déconnecter du PC',
-              icon: const Icon(
-                Icons.link_off_rounded,
-                color: RootMoteTokens.textSecondary,
-              ),
-              onPressed: _client.disconnect,
+              icon: const Icon(Icons.link_off_rounded),
+              onPressed: () => _client.disconnect(userInitiated: true),
+            ),
+          ] else if (_client.canAutoReconnect) ...[
+            TextButton.icon(
+              onPressed: _client.reconnectIfNeeded,
+              icon: const Icon(Icons.refresh_rounded, size: 17),
+              label: const Text('Reconnecter', style: TextStyle(fontSize: 12)),
             ),
           ],
         ],
       ),
-      body: IndexedStack(index: _tabIndex, children: pages),
+      body: Column(
+        children: [
+          Expanded(
+            child: IndexedStack(index: _tabIndex, children: pages),
+          ),
+          AdBannerCard(
+            cloud: _cloud,
+            onUpgradeTap: () => setState(() => _tabIndex = 3),
+          ),
+        ],
+      ),
       bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: RootMoteTokens.border)),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: border)),
         ),
         child: NavigationBar(
           height: 68,

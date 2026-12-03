@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../core/client.dart';
 import '../core/theme.dart';
 
@@ -59,13 +61,10 @@ class _CameraScreenState extends State<CameraScreen> {
       if (_sendingMobile || !widget.client.isConnected) return;
       _sendingMobile = true;
       try {
-        final res = await widget.client.callRpc(
-          {
-            'cmd': 'camera.push_mobile_frame',
-            'jpeg_b64': base64Encode(bytes),
-          },
-          timeout: const Duration(seconds: 4),
-        );
+        final res = await widget.client.callRpc({
+          'cmd': 'camera.push_mobile_frame',
+          'jpeg_b64': base64Encode(bytes),
+        }, timeout: const Duration(seconds: 4));
         if (mounted && res['ok'] == true) {
           setState(() => _framesSent++);
         }
@@ -148,13 +147,15 @@ class _CameraScreenState extends State<CameraScreen> {
     if (!widget.client.isConnected) return;
     _fetchingPc = true;
     try {
-      final res = await widget.client.callRpc(
-        {'cmd': 'camera.capture_pc', 'quality': 55, 'max_width': 640},
-        timeout: const Duration(seconds: 5),
-      );
+      final res = await widget.client.callRpc({
+        'cmd': 'camera.capture_pc',
+        'quality': 55,
+        'max_width': 640,
+      }, timeout: const Duration(seconds: 5));
       if (!mounted) return;
       if (res['ok'] == true) {
-        final b64 = ((res['data'] as Map<String, dynamic>)['jpeg_b64'] ?? '').toString();
+        final b64 = ((res['data'] as Map<String, dynamic>)['jpeg_b64'] ?? '')
+            .toString();
         if (b64.isNotEmpty) {
           setState(() {
             _pcCamFrame = base64Decode(b64);
@@ -162,7 +163,10 @@ class _CameraScreenState extends State<CameraScreen> {
           });
         }
       } else {
-        setState(() => _pcError = (res['error'] ?? 'Webcam PC indisponible').toString());
+        setState(
+          () =>
+              _pcError = (res['error'] ?? 'Webcam PC indisponible').toString(),
+        );
       }
     } finally {
       _fetchingPc = false;
@@ -246,7 +250,9 @@ class _CameraScreenState extends State<CameraScreen> {
               width: double.infinity,
               decoration: BoxDecoration(
                 color: Colors.black,
-                borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+                borderRadius: BorderRadius.circular(
+                  RootMoteTokens.radiusSurface,
+                ),
                 border: Border.all(
                   color: _streamingMobile
                       ? RootMoteTokens.signal.withValues(alpha: 0.6)
@@ -267,11 +273,18 @@ class _CameraScreenState extends State<CameraScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.videocam_outlined, size: 46, color: RootMoteTokens.textMuted),
+                          Icon(
+                            Icons.videocam_outlined,
+                            size: 46,
+                            color: RootMoteTokens.textMuted,
+                          ),
                           SizedBox(height: 10),
                           Text(
                             'Utilisez votre téléphone comme webcam HD pour PC / OBS.',
-                            style: TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary),
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: RootMoteTokens.textSecondary,
+                            ),
                           ),
                         ],
                       ),
@@ -291,16 +304,27 @@ class _CameraScreenState extends State<CameraScreen> {
               _streamingMobile
                   ? 'En direct ($_framesSent images) · OBS/VLC : http://127.0.0.1:9879/api/mobile_camera.mjpeg'
                   : 'URL sur votre PC : http://127.0.0.1:9879/camera',
-              style: RootMoteTokens.tabular.copyWith(fontSize: 12, color: RootMoteTokens.signal),
+              style: RootMoteTokens.tabular.copyWith(
+                fontSize: 12,
+                color: RootMoteTokens.signal,
+              ),
             ),
           ),
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: _streamingMobile ? _stopMobileCamera : _startMobileCamera,
-              icon: Icon(_streamingMobile ? Icons.stop_rounded : Icons.videocam_rounded),
-              label: Text(_streamingMobile ? 'Arrêter la caméra' : 'Démarrer la webcam mobile'),
+              onPressed: _streamingMobile
+                  ? _stopMobileCamera
+                  : _startMobileCamera,
+              icon: Icon(
+                _streamingMobile ? Icons.stop_rounded : Icons.videocam_rounded,
+              ),
+              label: Text(
+                _streamingMobile
+                    ? 'Arrêter la caméra'
+                    : 'Démarrer la webcam mobile',
+              ),
             ),
           ),
         ],
@@ -318,7 +342,9 @@ class _CameraScreenState extends State<CameraScreen> {
               width: double.infinity,
               decoration: BoxDecoration(
                 color: Colors.black,
-                borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+                borderRadius: BorderRadius.circular(
+                  RootMoteTokens.radiusSurface,
+                ),
                 border: Border.all(color: RootMoteTokens.border),
               ),
               clipBehavior: Clip.antiAlias,
@@ -336,7 +362,9 @@ class _CameraScreenState extends State<CameraScreen> {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 13,
-                            color: _pcError != null ? RootMoteTokens.danger : RootMoteTokens.textSecondary,
+                            color: _pcError != null
+                                ? RootMoteTokens.danger
+                                : RootMoteTokens.textSecondary,
                           ),
                         ),
                       ),
@@ -356,8 +384,12 @@ class _CameraScreenState extends State<CameraScreen> {
                   }
                 });
               },
-              icon: Icon(_streamingPc ? Icons.pause_rounded : Icons.play_arrow_rounded),
-              label: Text(_streamingPc ? 'Mettre en pause' : 'Reprendre la webcam PC'),
+              icon: Icon(
+                _streamingPc ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              ),
+              label: Text(
+                _streamingPc ? 'Mettre en pause' : 'Reprendre la webcam PC',
+              ),
             ),
           ),
         ],

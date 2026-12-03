@@ -273,7 +273,10 @@ class ProtocolCodec {
         final reqId = bd.getUint32(1, Endian.little);
         final len = bd.getUint32(5, Endian.little);
         if (payload.length < 9 + len) return null;
-        final jsonStr = utf8.decode(payload.sublist(9, 9 + len), allowMalformed: true);
+        final jsonStr = utf8.decode(
+          payload.sublist(9, 9 + len),
+          allowMalformed: true,
+        );
         return RpcResponse(reqId: reqId, json: jsonStr);
       default:
         return null;

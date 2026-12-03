@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../core/client.dart';
 import '../core/theme.dart';
 
@@ -59,20 +61,21 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
       if (bytes == null || bytes.isEmpty) return;
       _sendingMobileFrame = true;
       try {
-        final res = await widget.client.callRpc(
-          {
-            'cmd': 'screen.push_mobile_frame',
-            'jpeg_b64': base64Encode(bytes),
-          },
-          timeout: const Duration(seconds: 4),
-        );
+        final res = await widget.client.callRpc({
+          'cmd': 'screen.push_mobile_frame',
+          'jpeg_b64': base64Encode(bytes),
+        }, timeout: const Duration(seconds: 4));
         if (mounted && res['ok'] == true) {
-          final events = ((res['data'] as Map<String, dynamic>)['events'] as List<dynamic>?) ?? [];
+          final events =
+              ((res['data'] as Map<String, dynamic>)['events']
+                  as List<dynamic>?) ??
+              [];
           setState(() {
             _mobileFramesSent++;
             if (events.isNotEmpty) {
               final ev = events.last as Map<String, dynamic>;
-              _lastPcAction = 'Action PC : ${ev['kind']} (${ev['nx']}, ${ev['ny']})';
+              _lastPcAction =
+                  'Action PC : ${ev['kind']} (${ev['nx']}, ${ev['ny']})';
             }
           });
         }
@@ -87,7 +90,9 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
     _streamingPc = true;
     final intervalMs = (1000 / _targetFps).round().clamp(50, 500);
     _pcTimer = Timer.periodic(Duration(milliseconds: intervalMs), (_) {
-      if (_dir == _ShareDirection.pcToMobile && _streamingPc && !_fetchingFrame) {
+      if (_dir == _ShareDirection.pcToMobile &&
+          _streamingPc &&
+          !_fetchingFrame) {
         _fetchPcFrame();
       }
     });
@@ -103,17 +108,15 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
     if (!widget.client.isConnected) return;
     _fetchingFrame = true;
     try {
-      final res = await widget.client.callRpc(
-        {
-          'cmd': 'screen.capture',
-          'quality': _quality,
-          'max_width': _maxWidth,
-        },
-        timeout: const Duration(seconds: 5),
-      );
+      final res = await widget.client.callRpc({
+        'cmd': 'screen.capture',
+        'quality': _quality,
+        'max_width': _maxWidth,
+      }, timeout: const Duration(seconds: 5));
       if (!mounted) return;
       if (res['ok'] == true) {
-        final b64 = ((res['data'] as Map<String, dynamic>)['jpeg_b64'] ?? '').toString();
+        final b64 = ((res['data'] as Map<String, dynamic>)['jpeg_b64'] ?? '')
+            .toString();
         if (b64.isNotEmpty) {
           setState(() {
             _pcFrame = base64Decode(b64);
@@ -121,7 +124,9 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
           });
         }
       } else {
-        setState(() => _pcError = (res['error'] ?? 'Capture indisponible').toString());
+        setState(
+          () => _pcError = (res['error'] ?? 'Capture indisponible').toString(),
+        );
       }
     } finally {
       _fetchingFrame = false;
@@ -137,7 +142,9 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
       });
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Autorisation de capture d’écran refusée.')),
+        const SnackBar(
+          content: Text('Autorisation de capture d’écran refusée.'),
+        ),
       );
     }
   }
@@ -197,7 +204,12 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
               Row(
                 children: [
                   const Expanded(child: Text('Qualité JPEG')),
-                  Text('$_quality %', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                  Text(
+                    '$_quality %',
+                    style: RootMoteTokens.tabular.copyWith(
+                      color: RootMoteTokens.signal,
+                    ),
+                  ),
                 ],
               ),
               Slider(
@@ -213,7 +225,12 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
               Row(
                 children: [
                   const Expanded(child: Text('Images par seconde (FPS)')),
-                  Text('$_targetFps FPS', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                  Text(
+                    '$_targetFps FPS',
+                    style: RootMoteTokens.tabular.copyWith(
+                      color: RootMoteTokens.signal,
+                    ),
+                  ),
                 ],
               ),
               Slider(
@@ -229,7 +246,12 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
               Row(
                 children: [
                   const Expanded(child: Text('Résolution max')),
-                  Text('${_maxWidth}px', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                  Text(
+                    '${_maxWidth}px',
+                    style: RootMoteTokens.tabular.copyWith(
+                      color: RootMoteTokens.signal,
+                    ),
+                  ),
                 ],
               ),
               Slider(
@@ -259,15 +281,22 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
             IconButton(
               tooltip: _directTouchMode ? 'Mode Zoom' : 'Mode Contrôle Tactile',
               icon: Icon(
-                _directTouchMode ? Icons.touch_app_rounded : Icons.zoom_in_rounded,
-                color: _directTouchMode ? RootMoteTokens.signal : RootMoteTokens.textSecondary,
+                _directTouchMode
+                    ? Icons.touch_app_rounded
+                    : Icons.zoom_in_rounded,
+                color: _directTouchMode
+                    ? RootMoteTokens.signal
+                    : RootMoteTokens.textSecondary,
               ),
-              onPressed: () => setState(() => _directTouchMode = !_directTouchMode),
+              onPressed: () =>
+                  setState(() => _directTouchMode = !_directTouchMode),
             ),
             IconButton(
               tooltip: _landscape ? 'Portrait' : 'Paysage',
               icon: Icon(
-                _landscape ? Icons.stay_current_portrait_rounded : Icons.stay_current_landscape_rounded,
+                _landscape
+                    ? Icons.stay_current_portrait_rounded
+                    : Icons.stay_current_landscape_rounded,
               ),
               onPressed: _toggleOrientation,
             ),
@@ -326,7 +355,11 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(_pcError!, textAlign: TextAlign.center, style: const TextStyle(color: RootMoteTokens.danger)),
+          child: Text(
+            _pcError!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: RootMoteTokens.danger),
+          ),
         ),
       );
     }
@@ -349,8 +382,10 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
               child: _directTouchMode
                   ? LayoutBuilder(
                       builder: (ctx, box) => GestureDetector(
-                        onTapDown: (d) => _sendTouch(d.localPosition, box.biggest, 'left'),
-                        onDoubleTapDown: (d) => _sendTouch(d.localPosition, box.biggest, 'double'),
+                        onTapDown: (d) =>
+                            _sendTouch(d.localPosition, box.biggest, 'left'),
+                        onDoubleTapDown: (d) =>
+                            _sendTouch(d.localPosition, box.biggest, 'double'),
                         onLongPressStart: (d) {
                           HapticFeedback.mediumImpact();
                           _sendTouch(d.localPosition, box.biggest, 'right');
@@ -390,12 +425,19 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
                   _directTouchMode
                       ? 'Tap : Clic gauche · Double-tap : Ouvrir · Appui long : Clic droit'
                       : 'Pincez pour zoomer sur l’écran du PC',
-                  style: const TextStyle(fontSize: 11, color: RootMoteTokens.textSecondary),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: RootMoteTokens.textSecondary,
+                  ),
                 ),
               ),
               IconButton(
                 tooltip: _streamingPc ? 'Pause' : 'Reprendre',
-                icon: Icon(_streamingPc ? Icons.pause_circle_rounded : Icons.play_circle_rounded),
+                icon: Icon(
+                  _streamingPc
+                      ? Icons.pause_circle_rounded
+                      : Icons.play_circle_rounded,
+                ),
                 onPressed: () {
                   setState(() {
                     if (_streamingPc) {
@@ -434,7 +476,9 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
               Row(
                 children: [
                   Icon(
-                    _sharingMobile ? Icons.cast_connected_rounded : Icons.cast_rounded,
+                    _sharingMobile
+                        ? Icons.cast_connected_rounded
+                        : Icons.cast_rounded,
                     color: RootMoteTokens.signal,
                     size: 28,
                   ),
@@ -445,13 +489,19 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
                       children: [
                         const Text(
                           'Diffuser mon téléphone sur le PC',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         Text(
                           _sharingMobile
                               ? 'Diffusion active ($_mobileFramesSent images envoyées)'
                               : 'Affichez tout votre écran Android sur votre PC.',
-                          style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: RootMoteTokens.textSecondary,
+                          ),
                         ),
                       ],
                     ),
@@ -469,23 +519,40 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
                 ),
                 child: const Text(
                   'Ouvrez sur le PC : http://127.0.0.1:9879/mirror',
-                  style: TextStyle(fontSize: 12.5, color: RootMoteTokens.signal, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: RootMoteTokens.signal,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               if (_lastPcAction.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Text(
                   _lastPcAction,
-                  style: const TextStyle(fontSize: 12, color: RootMoteTokens.amber),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: RootMoteTokens.amber,
+                  ),
                 ),
               ],
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: _sharingMobile ? _stopMobileShare : _startMobileShare,
-                  icon: Icon(_sharingMobile ? Icons.stop_rounded : Icons.play_arrow_rounded),
-                  label: Text(_sharingMobile ? 'Arrêter le partage' : 'Démarrer le partage écran'),
+                  onPressed: _sharingMobile
+                      ? _stopMobileShare
+                      : _startMobileShare,
+                  icon: Icon(
+                    _sharingMobile
+                        ? Icons.stop_rounded
+                        : Icons.play_arrow_rounded,
+                  ),
+                  label: Text(
+                    _sharingMobile
+                        ? 'Arrêter le partage'
+                        : 'Démarrer le partage écran',
+                  ),
                 ),
               ),
             ],
