@@ -3,9 +3,9 @@ set -euo pipefail
 
 echo "=== RootMote Setup for Ubuntu / Kali Linux ==="
 
-# 1. Install system dependencies (uinput, adb, bluetooth)
+# 1. Install system dependencies (uinput, adb, bluetooth, screen capture)
 sudo apt-get update
-sudo apt-get install -y adb bluez udev
+sudo apt-get install -y adb bluez udev libxcb1 libxrandr2 libpipewire-0.3-0 libgbm1 wl-clipboard xclip
 
 # 2. Load uinput kernel module now and at boot
 sudo modprobe uinput || true
