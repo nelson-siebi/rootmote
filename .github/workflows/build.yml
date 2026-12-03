@@ -1,0 +1,63 @@
+name: Build RootMote
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  server-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test & Build Windows Server
+        working-directory: server
+        run: |
+          cargo test
+          cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rootmote-server-windows
+          path: server/target/release/rootmote-server.exe
+
+  server-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
+      - name: Test & Build Linux Server (Ubuntu/Kali)
+        working-directory: server
+        run: |
+          cargo test
+          cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rootmote-server-linux
+          path: server/target/release/rootmote-server
+
+  mobile-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - name: Test & Build Android APK
+        working-directory: mobile
+        run: |
+          flutter create --org com.rootmote --project-name rootmote_mobile --platforms android .
+          flutter pub get
+          flutter test
+          flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rootmote-android-apk
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk

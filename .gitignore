@@ -1,0 +1,34 @@
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Rust
+/server/target/
+**/target/
+**/*.rs.bk
+*.pdb
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+/mobile/build/
+/mobile/android/.gradle/
+/mobile/android/local.properties
+/mobile/android/app/debug/
+/mobile/android/app/profile/
+/mobile/android/app/release/
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/
+
+# Logs & local config
+*.log
+.env
+rootmote.local.toml

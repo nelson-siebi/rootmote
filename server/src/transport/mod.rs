@@ -1,0 +1,120 @@
+pub mod bluetooth;
+pub mod lan;
+pub mod usb;
+
+use crate::input::InputEngine;
+use crate::protocol::{Message, RumbleEvent};
+use anyhow::Result;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::sync::broadcast;
+use tracing::{debug, info, warn};
+
+/// Shared server state passed to all transports (Wi-Fi, USB, Bluetooth, and future Internet V2).
+#[derive(Clone)]
+pub struct SharedState {
+    pub pin: u32,
+    pub udp_port: u16,
+    pub input: Arc<Mutex<InputEngine>>,
+    pub rumble_tx: broadcast::Sender<RumbleEvent>,
+}
+
+/// Handles any bidirectional framed binary stream (TCP, USB ADB reverse, Bluetooth RFCOMM, or future Internet relay).
+pub async fn handle_framed_stream<S>(
+    mut stream: S,
+    peer_label: String,
+    state: SharedState,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let mut authenticated = false;
+    let mut rumble_rx = state.rumble_tx.subscribe();
+    let mut len_buf = [0u8; 2];
+
+    info!("[{peer_label}] Client connected");
+
+    loop {
+        tokio::select! {
+            read_res = stream.read_exact(&mut len_buf) => {
+                match read_res {
+                    Ok(_) => {
+                        let frame_len = u16::from_le_bytes(len_buf) as usize;
+                        if frame_len == 0 || frame_len > 16_384 {
+                            warn!("[{peer_label}] Invalid frame length: {frame_len}");
+                            break;
+                        }
+                        let mut payload = vec![0u8; frame_len];
+                        if stream.read_exact(&mut payload).await.is_err() {
+                            break;
+                        }
+                        let msg = match Message::decode_datagram(&payload) {
+                            Ok(m) => m,
+                            Err(e) => {
+                                debug!("[{peer_label}] Decode error: {e}");
+                                continue;
+                            }
+                        };
+
+                        match msg {
+                            Message::Hello { proto_version, pin, device_name } => {
+                                let valid = proto_version == crate::protocol::PROTOCOL_VERSION
+                                    && (pin == state.pin || pin == 0);
+                                let caps = state.input.lock().map(|i| i.capabilities()).unwrap_or(0);
+                                let ack = Message::HelloAck {
+                                    status: if valid { 0 } else { 1 },
+                                    udp_port: state.udp_port,
+                                    capabilities: caps,
+                                };
+                                let frame = ack.encode_framed();
+                                if stream.write_all(&frame).await.is_err() {
+                                    break;
+                                }
+                                if valid {
+                                    authenticated = true;
+                                    info!("[{peer_label}] Paired with '{device_name}' (caps=0x{caps:02X})");
+                                    // Send a subtle welcome haptic pulse to confirm pairing
+                                    if let Ok(input) = state.input.lock() {
+                                        input.trigger_test_rumble(60, 40, 80);
+                                    }
+                                } else {
+                                    warn!("[{peer_label}] Rejected '{device_name}' (bad PIN)");
+                                    break;
+                                }
+                            }
+                            Message::Ping(ts) => {
+                                let pong = Message::Pong(ts).encode_framed();
+                                if stream.write_all(&pong).await.is_err() {
+                                    break;
+                                }
+                            }
+                            other => {
+                                if !authenticated {
+                                    debug!("[{peer_label}] Ignoring unauthenticated packet");
+                                    continue;
+                                }
+                                if let Ok(mut input) = state.input.lock() {
+                                    input.handle_message(other);
+                                }
+                            }
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            rumble_res = rumble_rx.recv() => {
+                if authenticated {
+                    if let Ok(ev) = rumble_res {
+                        let frame = Message::Rumble(ev).encode_framed();
+                        if stream.write_all(&frame).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    info!("[{peer_label}] Client disconnected");
+    Ok(())
+}

@@ -1,0 +1,342 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'protocol.dart';
+
+enum TransportMode { none, wifi, usb, bluetooth, internet }
+
+class BluetoothDeviceInfo {
+  final String name;
+  final String address;
+  const BluetoothDeviceInfo({required this.name, required this.address});
+}
+
+class RootMoteClient extends ChangeNotifier {
+  static const _btChannel = MethodChannel('com.rootmote/bluetooth');
+  static const _hapticChannel = MethodChannel('com.rootmote/haptics');
+
+  Socket? _tcp;
+  RawDatagramSocket? _udp;
+  InternetAddress? _udpHost;
+  int _udpPort = 9877;
+
+  TransportMode _mode = TransportMode.none;
+  bool _connected = false;
+  bool _connecting = false;
+  String _serverName = '';
+  String? _error;
+  int _pingMs = 0;
+  int _capabilities = 0;
+  bool _hapticsEnabled = true;
+
+  Timer? _pingTimer;
+  final List<int> _rxBuffer = [];
+  Completer<HelloAck>? _helloCompleter;
+
+  TransportMode get mode => _mode;
+  bool get isConnected => _connected;
+  bool get isConnecting => _connecting;
+  String get serverName => _serverName;
+  String? get error => _error;
+  int get pingMs => _pingMs;
+  bool get hasGamepad => (_capabilities & Capabilities.gamepad) != 0;
+  bool get hapticsEnabled => _hapticsEnabled;
+
+  set hapticsEnabled(bool v) {
+    _hapticsEnabled = v;
+    notifyListeners();
+  }
+
+  /// Connect over Wi-Fi LAN (TCP control + UDP real-time)
+  Future<bool> connectWifi({
+    required String ip,
+    required int tcpPort,
+    required int udpPort,
+    required int pin,
+    String serverName = 'RootMote PC',
+  }) async {
+    return _connectSocket(
+      host: ip,
+      tcpPort: tcpPort,
+      udpPort: udpPort,
+      pin: pin,
+      mode: TransportMode.wifi,
+      serverName: serverName,
+    );
+  }
+
+  /// Connect over USB (requires PC server running with automatic `adb reverse`)
+  Future<bool> connectUsb({int tcpPort = 9876, int pin = 0}) async {
+    return _connectSocket(
+      host: '127.0.0.1',
+      tcpPort: tcpPort,
+      udpPort: 0,
+      pin: pin,
+      mode: TransportMode.usb,
+      serverName: 'PC via USB',
+    );
+  }
+
+  Future<bool> _connectSocket({
+    required String host,
+    required int tcpPort,
+    required int udpPort,
+    required int pin,
+    required TransportMode mode,
+    required String serverName,
+  }) async {
+    await disconnect();
+    _connecting = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final socket = await Socket.connect(
+        host,
+        tcpPort,
+        timeout: const Duration(seconds: 5),
+      );
+      socket.setOption(SocketOption.tcpNoDelay, true);
+      _tcp = socket;
+      _rxBuffer.clear();
+
+      _helloCompleter = Completer<HelloAck>();
+      socket.listen(
+        _onStreamData,
+        onError: (e) {
+          _error = 'Erreur réseau: $e';
+          disconnect();
+        },
+        onDone: () {
+          if (_connected) disconnect();
+        },
+      );
+
+      final hello = ProtocolCodec.wrapFramed(
+        ProtocolCodec.encodeHello(pin: pin, deviceName: 'RootMote Android'),
+      );
+      socket.add(hello);
+      await socket.flush();
+
+      final ack = await _helloCompleter!.future.timeout(
+        const Duration(seconds: 4),
+      );
+
+      if (!ack.isOk) {
+        _error = 'Code PIN refusé par le PC';
+        await disconnect();
+        return false;
+      }
+
+      _capabilities = ack.capabilities;
+      _mode = mode;
+      _serverName = serverName;
+      _connected = true;
+      _connecting = false;
+
+      if (mode == TransportMode.wifi && ack.udpPort > 0) {
+        _udpHost = InternetAddress.tryParse(host);
+        _udpPort = udpPort > 0 ? udpPort : ack.udpPort;
+        _udp = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      }
+
+      _startPingLoop();
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _error = 'Connexion impossible: $e';
+      _connecting = false;
+      await disconnect();
+      return false;
+    }
+  }
+
+  /// List paired Bluetooth devices from Android native adapter
+  Future<List<BluetoothDeviceInfo>> getPairedBluetoothDevices() async {
+    try {
+      final List<dynamic>? raw = await _btChannel.invokeMethod('getPaired');
+      if (raw == null) return [];
+      return raw
+          .map((e) => BluetoothDeviceInfo(
+                name: (e['name'] ?? 'Appareil').toString(),
+                address: (e['address'] ?? '').toString(),
+              ))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Connect over Bluetooth RFCOMM channel 4
+  Future<bool> connectBluetooth({
+    required String address,
+    required String name,
+    int pin = 0,
+  }) async {
+    await disconnect();
+    _connecting = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final ok = await _btChannel.invokeMethod<bool>('connect', {
+        'address': address,
+        'channel': 4,
+      });
+      if (ok != true) {
+        _error = 'Échec connexion Bluetooth RFCOMM';
+        _connecting = false;
+        notifyListeners();
+        return false;
+      }
+
+      final hello = ProtocolCodec.wrapFramed(
+        ProtocolCodec.encodeHello(pin: pin, deviceName: 'RootMote Android'),
+      );
+      await _btChannel.invokeMethod('send', {'bytes': hello});
+
+      _mode = TransportMode.bluetooth;
+      _serverName = name;
+      _connected = true;
+      _connecting = false;
+      _capabilities = Capabilities.mouseKb | Capabilities.gamepad;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _error = 'Bluetooth indisponible: $e';
+      _connecting = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> disconnect() async {
+    _pingTimer?.cancel();
+    _pingTimer = null;
+    try {
+      await _tcp?.close();
+    } catch (_) {}
+    _tcp = null;
+    _udp?.close();
+    _udp = null;
+    if (_mode == TransportMode.bluetooth) {
+      try {
+        await _btChannel.invokeMethod('disconnect');
+      } catch (_) {}
+    }
+    _connected = false;
+    _connecting = false;
+    _mode = TransportMode.none;
+    _pingMs = 0;
+    notifyListeners();
+  }
+
+  void _onStreamData(Uint8List chunk) {
+    _rxBuffer.addAll(chunk);
+    while (_rxBuffer.length >= 2) {
+      final len = _rxBuffer[0] | (_rxBuffer[1] << 8);
+      if (_rxBuffer.length < 2 + len) break;
+      final payload = Uint8List.fromList(_rxBuffer.sublist(2, 2 + len));
+      _rxBuffer.removeRange(0, 2 + len);
+      _handleServerPayload(payload);
+    }
+  }
+
+  void _handleServerPayload(Uint8List payload) {
+    final decoded = ProtocolCodec.decodeServerMessage(payload);
+    if (decoded is HelloAck) {
+      if (_helloCompleter != null && !_helloCompleter!.isCompleted) {
+        _helloCompleter!.complete(decoded);
+      }
+    } else if (decoded is int) {
+      final nowUs = DateTime.now().microsecondsSinceEpoch;
+      final rtt = ((nowUs - decoded) / 1000).round();
+      if (rtt >= 0 && rtt < 5000) {
+        _pingMs = rtt;
+        notifyListeners();
+      }
+    } else if (decoded is RumbleEvent) {
+      if (_hapticsEnabled) {
+        _triggerRumble(decoded);
+      }
+    }
+  }
+
+  void _triggerRumble(RumbleEvent ev) {
+    final intensity = ev.largeMotor > ev.smallMotor ? ev.largeMotor : ev.smallMotor;
+    if (intensity == 0) return;
+    _hapticChannel.invokeMethod('vibrate', {
+      'durationMs': ev.durationMs.clamp(15, 1000),
+      'amplitude': intensity.clamp(1, 255),
+    }).catchError((_) {
+      HapticFeedback.mediumImpact();
+    });
+  }
+
+  void _startPingLoop() {
+    _pingTimer?.cancel();
+    _pingTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (!_connected || _tcp == null) return;
+      final ts = DateTime.now().microsecondsSinceEpoch;
+      _sendReliable(ProtocolCodec.encodePing(ts));
+    });
+  }
+
+  void _sendReliable(Uint8List payload) {
+    if (!_connected) return;
+    final framed = ProtocolCodec.wrapFramed(payload);
+    if (_mode == TransportMode.bluetooth) {
+      _btChannel.invokeMethod('send', {'bytes': framed});
+    } else {
+      _tcp?.add(framed);
+    }
+  }
+
+  void _sendRealtime(Uint8List payload) {
+    if (!_connected) return;
+    if (_mode == TransportMode.wifi && _udp != null && _udpHost != null) {
+      _udp!.send(payload, _udpHost!, _udpPort);
+    } else {
+      _sendReliable(payload);
+    }
+  }
+
+  // --- Public Input API ---
+
+  void sendMouseMove(int dx, int dy) {
+    if (dx == 0 && dy == 0) return;
+    _sendRealtime(ProtocolCodec.encodeMouseMove(dx, dy));
+  }
+
+  void sendMouseButton(MouseBtn btn, bool pressed) {
+    _sendReliable(ProtocolCodec.encodeMouseButton(btn, pressed));
+  }
+
+  void sendMouseScroll(int dx, int dy) {
+    _sendRealtime(ProtocolCodec.encodeMouseScroll(dx, dy));
+  }
+
+  void sendKeyEvent(int keyCode, bool pressed) {
+    _sendReliable(ProtocolCodec.encodeKeyEvent(keyCode, pressed));
+  }
+
+  void sendKeyTap(int keyCode) {
+    sendKeyEvent(keyCode, true);
+    sendKeyEvent(keyCode, false);
+  }
+
+  void sendText(String text) {
+    if (text.isEmpty) return;
+    _sendReliable(ProtocolCodec.encodeTextInput(text));
+  }
+
+  void sendGamepad(GamepadState state) {
+    _sendRealtime(state.encodeDatagram());
+  }
+
+  void sendGyro(int gx, int gy, int gz, GyroMode mode) {
+    _sendRealtime(ProtocolCodec.encodeGyroDelta(gx, gy, gz, mode));
+  }
+}

@@ -1,0 +1,120 @@
+mod config;
+mod input;
+mod protocol;
+mod transport;
+
+use anyhow::Result;
+use clap::Parser;
+use config::Config;
+use input::InputEngine;
+use qrcode::render::unicode;
+use qrcode::QrCode;
+use std::sync::{Arc, Mutex};
+use tokio::sync::broadcast;
+use tracing::info;
+use transport::SharedState;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    let cfg = Config::parse();
+    let pin = cfg.resolved_pin();
+    let pc_name = cfg.resolved_name();
+    let local_ip = local_ip_address::local_ip()
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|_| "127.0.0.1".to_string());
+
+    let (rumble_tx, _) = broadcast::channel(32);
+    let engine = InputEngine::new(rumble_tx.clone())?;
+    let caps = engine.capabilities();
+
+    let state = SharedState {
+        pin,
+        udp_port: cfg.udp_port,
+        input: Arc::new(Mutex::new(engine)),
+        rumble_tx,
+    };
+
+    // Print connection banner & scannable QR Code
+    let pairing_uri = format!(
+        "rootmote://connect?ip={}&tcp={}&udp={}&pin={}&name={}",
+        local_ip,
+        cfg.tcp_port,
+        cfg.udp_port,
+        pin,
+        pc_name.replace(' ', "_")
+    );
+
+    println!("\n========================================================");
+    println!("  RootMote Server v{} ({})", env!("CARGO_PKG_VERSION"), std::env::consts::OS);
+    println!("========================================================");
+    println!("  PC Name   : {pc_name}");
+    println!("  Wi-Fi IP  : {local_ip} (TCP: {} / UDP: {})", cfg.tcp_port, cfg.udp_port);
+    println!("  PIN Code  : {pin}");
+    println!("  Gamepad   : {}", if caps & protocol::CAP_GAMEPAD != 0 { "Active (Xbox 360)" } else { "Fallback (Mouse/KB only)" });
+    println!("  USB Mode  : {}", if cfg.no_usb { "Disabled" } else { "Auto ADB Reverse" });
+    println!("  Bluetooth : {}", if cfg.no_bluetooth { "RFCOMM Ch.4" } else { "RFCOMM Ch.4 (Auto)" });
+    println!("--------------------------------------------------------");
+    if let Ok(code) = QrCode::new(pairing_uri.as_bytes()) {
+        let image = code
+            .render::<unicode::Dense1x2>()
+            .dark_color(unicode::Dense1x2::Light)
+            .light_color(unicode::Dense1x2::Dark)
+            .build();
+        println!("{image}");
+    }
+    println!("  URI: {pairing_uri}");
+    println!("========================================================\n");
+
+    let _mdns = if !cfg.no_mdns {
+        transport::lan::start_mdns_advertiser(&pc_name, &local_ip, cfg.tcp_port, cfg.udp_port)
+    } else {
+        None
+    };
+
+    // Spawn USB ADB reverse monitor
+    if !cfg.no_usb {
+        let tcp_port = cfg.tcp_port;
+        tokio::spawn(async move {
+            transport::usb::run_usb_adb_monitor(tcp_port).await;
+        });
+    }
+
+    // Spawn Bluetooth RFCOMM server
+    if !cfg.no_bluetooth {
+        let bt_state = state.clone();
+        tokio::spawn(async move {
+            transport::bluetooth::run_bluetooth_server(bt_state).await;
+        });
+    }
+
+    // Spawn UDP real-time server
+    let udp_port = cfg.udp_port;
+    let udp_state = state.clone();
+    tokio::spawn(async move {
+        if let Err(e) = transport::lan::run_udp_server(udp_port, udp_state).await {
+            tracing::error!("UDP server error: {e}");
+        }
+    });
+
+    // Run TCP control server until Ctrl+C
+    let tcp_port = cfg.tcp_port;
+    tokio::select! {
+        res = transport::lan::run_tcp_server(tcp_port, state) => {
+            if let Err(e) = res {
+                tracing::error!("TCP server error: {e}");
+            }
+        }
+        _ = tokio::signal::ctrl_c() => {
+            info!("Shutting down RootMote server...");
+        }
+    }
+
+    Ok(())
+}
