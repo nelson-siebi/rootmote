@@ -7,8 +7,45 @@ import '../core/client.dart';
 import '../core/protocol.dart';
 import '../core/theme.dart';
 
-enum GamepadPreset { xbox, playstation, racing }
+enum GamepadStyle { xbox, playstation, racing }
 
+class GamepadProfile {
+  String name;
+  GamepadStyle style;
+  double sensitivity;
+  double deadzone;
+  double scale;
+  bool gyroEnabled;
+  GyroMode gyroMode;
+  bool showDpad;
+  bool showRightStick;
+
+  GamepadProfile({
+    required this.name,
+    required this.style,
+    this.sensitivity = 1.0,
+    this.deadzone = 0.08,
+    this.scale = 1.0,
+    this.gyroEnabled = false,
+    this.gyroMode = GyroMode.rightStick,
+    this.showDpad = true,
+    this.showRightStick = true,
+  });
+
+  String get styleLabel => switch (style) {
+        GamepadStyle.xbox => 'Xbox',
+        GamepadStyle.playstation => 'DualSense',
+        GamepadStyle.racing => 'Volant Course',
+      };
+
+  IconData get icon => switch (style) {
+        GamepadStyle.xbox => Icons.sports_esports_rounded,
+        GamepadStyle.playstation => Icons.gamepad_rounded,
+        GamepadStyle.racing => Icons.directions_car_rounded,
+      };
+}
+
+/// Hub Manettes : choisir, créer ou configurer une manette AVANT de jouer en plein écran Paysage.
 class GamepadScreen extends StatefulWidget {
   final RootMoteClient client;
   const GamepadScreen({super.key, required this.client});
@@ -18,91 +55,15 @@ class GamepadScreen extends StatefulWidget {
 }
 
 class _GamepadScreenState extends State<GamepadScreen> {
-  final GamepadState _state = GamepadState();
-  GamepadPreset _preset = GamepadPreset.xbox;
-  bool _gyroEnabled = false;
-  bool _landscape = false;
-  GyroMode _gyroMode = GyroMode.rightStick;
-
-  double _stickSensitivity = 1.0;
-  double _deadzone = 0.08;
-  double _controlScale = 1.0;
-  double _wheelAngle = 0.0;
-
-  StreamSubscription<GyroscopeEvent>? _gyroSub;
-  StreamSubscription<AccelerometerEvent>? _accelSub;
-
-  @override
-  void dispose() {
-    _gyroSub?.cancel();
-    _accelSub?.cancel();
-    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-    super.dispose();
-  }
-
-  void _toggleOrientation() {
-    setState(() => _landscape = !_landscape);
-    if (_landscape) {
-      SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-    } else {
-      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-    }
-  }
-
-  void _selectPreset(GamepadPreset next) {
-    setState(() => _preset = next);
-    _accelSub?.cancel();
-    _accelSub = null;
-    if (next == GamepadPreset.racing) {
-      _accelSub = accelerometerEventStream(
-        samplingPeriod: const Duration(milliseconds: 16),
-      ).listen((ev) {
-        final raw = (_landscape ? ev.y : -ev.x) / 6.5;
-        final clamped = raw.clamp(-1.0, 1.0);
-        final steered = applyRadialDeadzone(clamped, _deadzone);
-        _state.lx = (steered * 32767).round();
-        _emitState();
-        if (mounted) setState(() => _wheelAngle = steered * 1.25);
-      });
-    } else {
-      _wheelAngle = 0;
-    }
-  }
-
-  void _emitState() => widget.client.sendGamepad(_state);
-
-  void _setButton(int mask, bool pressed) {
-    if (pressed) {
-      _state.buttons |= mask;
-      if (widget.client.hapticsEnabled) {
-        HapticFeedback.lightImpact();
-      }
-    } else {
-      _state.buttons &= ~mask;
-    }
-    _emitState();
-  }
-
-  void _toggleGyro(bool enabled) {
-    setState(() => _gyroEnabled = enabled);
-    _gyroSub?.cancel();
-    _gyroSub = null;
-    if (enabled) {
-      _gyroSub = gyroscopeEventStream(
-        samplingPeriod: const Duration(milliseconds: 12),
-      ).listen((ev) {
-        final gx = (ev.x * 100 * _stickSensitivity).round();
-        final gy = (ev.y * 100 * _stickSensitivity).round();
-        final gz = (ev.z * 100 * _stickSensitivity).round();
-        if (gx.abs() > 2 || gy.abs() > 2 || gz.abs() > 2) {
-          widget.client.sendGyro(gx, gy, gz, _gyroMode);
-        }
-      });
-    }
-  }
+  final List<GamepadProfile> _profiles = [
+    GamepadProfile(name: 'Xbox Series', style: GamepadStyle.xbox),
+    GamepadProfile(name: 'PlayStation DualSense', style: GamepadStyle.playstation),
+    GamepadProfile(
+      name: 'Volant Course (Gyro)',
+      style: GamepadStyle.racing,
+      gyroEnabled: true,
+    ),
+  ];
 
   Color _playerColor(int slot) {
     switch (slot) {
@@ -117,359 +78,653 @@ class _GamepadScreenState extends State<GamepadScreen> {
     }
   }
 
-  void _openConfigSheet() {
-    showModalBottomSheet<void>(
+  Future<void> _openProfileEditor({GamepadProfile? existing}) async {
+    final draft = existing ??
+        GamepadProfile(
+          name: 'Ma Manette ${_profiles.length + 1}',
+          style: GamepadStyle.xbox,
+        );
+    final nameCtrl = TextEditingController(text: draft.name);
+    var style = draft.style;
+    var sens = draft.sensitivity;
+    var dz = draft.deadzone;
+    var scale = draft.scale;
+    var gyro = draft.gyroEnabled;
+    var gyroMode = draft.gyroMode;
+    var showDpad = draft.showDpad;
+    var showRStick = draft.showRightStick;
+
+    final saved = await showModalBottomSheet<bool>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: RootMoteTokens.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Configuration de la manette',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      const Expanded(child: Text('Sensibilité sticks / gyro')),
-                      Text(
-                        '${_stickSensitivity.toStringAsFixed(1)}×',
-                        style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal),
-                      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            18,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  existing == null ? 'Créer une manette' : 'Configurer ${existing.name}',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Nom du profil'),
+                ),
+                const SizedBox(height: 14),
+                const Text('Type de manette', style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary)),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<GamepadStyle>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: GamepadStyle.xbox, label: Text('Xbox')),
+                      ButtonSegment(value: GamepadStyle.playstation, label: Text('DualSense')),
+                      ButtonSegment(value: GamepadStyle.racing, label: Text('Volant')),
                     ],
+                    selected: {style},
+                    onSelectionChanged: (s) => setModal(() => style = s.first),
                   ),
-                  Slider(
-                    value: _stickSensitivity,
-                    min: 0.5,
-                    max: 2.0,
-                    divisions: 15,
-                    onChanged: (v) {
-                      setModalState(() => _stickSensitivity = v);
-                      setState(() {});
-                    },
-                  ),
-                  Row(
-                    children: [
-                      const Expanded(child: Text('Zone morte (Deadzone)')),
-                      Text(
-                        '${(_deadzone * 100).round()}%',
-                        style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal),
-                      ),
-                    ],
-                  ),
-                  Slider(
-                    value: _deadzone,
-                    min: 0.0,
-                    max: 0.25,
-                    divisions: 10,
-                    onChanged: (v) {
-                      setModalState(() => _deadzone = v);
-                      setState(() {});
-                    },
-                  ),
-                  Row(
-                    children: [
-                      const Expanded(child: Text('Taille des contrôles')),
-                      Text(
-                        '${(_controlScale * 100).round()}%',
-                        style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal),
-                      ),
-                    ],
-                  ),
-                  Slider(
-                    value: _controlScale,
-                    min: 0.8,
-                    max: 1.2,
-                    divisions: 8,
-                    onChanged: (v) {
-                      setModalState(() => _controlScale = v);
-                      setState(() {});
-                    },
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    const Expanded(child: Text('Sensibilité')),
+                    Text('${sens.toStringAsFixed(1)}×', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                  ],
+                ),
+                Slider(
+                  value: sens,
+                  min: 0.5,
+                  max: 2.0,
+                  divisions: 15,
+                  onChanged: (v) => setModal(() => sens = v),
+                ),
+                Row(
+                  children: [
+                    const Expanded(child: Text('Zone morte')),
+                    Text('${(dz * 100).round()}%', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                  ],
+                ),
+                Slider(
+                  value: dz,
+                  min: 0.0,
+                  max: 0.25,
+                  divisions: 10,
+                  onChanged: (v) => setModal(() => dz = v),
+                ),
+                Row(
+                  children: [
+                    const Expanded(child: Text('Taille des boutons')),
+                    Text('${(scale * 100).round()}%', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                  ],
+                ),
+                Slider(
+                  value: scale,
+                  min: 0.8,
+                  max: 1.2,
+                  divisions: 8,
+                  onChanged: (v) => setModal(() => scale = v),
+                ),
+                if (style != GamepadStyle.racing) ...[
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Afficher la croix D-Pad'),
+                    value: showDpad,
+                    onChanged: (v) => setModal(() => showDpad = v),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Retour haptique (vibrations)'),
-                    value: widget.client.hapticsEnabled,
-                    onChanged: (v) {
-                      setModalState(() => widget.client.hapticsEnabled = v);
-                      setState(() {});
-                    },
+                    title: const Text('Afficher le stick droit'),
+                    value: showRStick,
+                    onChanged: (v) => setModal(() => showRStick = v),
                   ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Activer la visée Gyroscope'),
+                    value: gyro,
+                    onChanged: (v) => setModal(() => gyro = v),
+                  ),
+                  if (gyro)
+                    SegmentedButton<GyroMode>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: GyroMode.rightStick, label: Text('Gyro → Stick Droit')),
+                        ButtonSegment(value: GyroMode.mouse, label: Text('Gyro → Souris')),
+                      ],
+                      selected: {gyroMode},
+                      onSelectionChanged: (s) => setModal(() => gyroMode = s.first),
+                    ),
                 ],
-              ),
-            );
-          },
-        );
-      },
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Enregistrer le profil'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
+
+    if (saved == true && mounted) {
+      setState(() {
+        draft
+          ..name = nameCtrl.text.trim().isEmpty ? draft.name : nameCtrl.text.trim()
+          ..style = style
+          ..sensitivity = sens
+          ..deadzone = dz
+          ..scale = scale
+          ..gyroEnabled = gyro
+          ..gyroMode = gyroMode
+          ..showDpad = showDpad
+          ..showRightStick = showRStick;
+        if (existing == null) {
+          _profiles.add(draft);
+        }
+      });
+    }
+    nameCtrl.dispose();
+  }
+
+  Future<void> _launchGamepad(GamepadProfile profile) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _GamepadFullscreenPage(
+          client: widget.client,
+          profile: profile,
+          playerColor: _playerColor(widget.client.playerSlot),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     final slot = widget.client.playerSlot;
     final pColor = _playerColor(slot);
-    final isPs = _preset == GamepadPreset.playstation;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-      child: Column(
-        children: [
-          if (widget.client.isConnected && !widget.client.hasGamepad)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: const Color(0xFF2B2110),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: RootMoteTokens.amber.withValues(alpha: 0.45)),
-              ),
-              child: const Text(
-                'Pour les jeux PC Windows, installez ViGEmBus (winget install Nefarius.ViGEmBus).',
-                style: TextStyle(fontSize: 11, color: Color(0xFFFDE68A)),
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+      children: [
+        // Clean Hub Header
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Manettes virtuelles',
+                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Choisissez ou créez un profil avant de passer en plein écran Paysage.',
+                    style: const TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary),
+                  ),
+                ],
               ),
             ),
-
-          // Top Toolbar: Player Slot + Preset Selector + Orientation + Config
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: pColor.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: pColor),
-                ),
-                child: Text(
-                  'J$slot',
-                  style: RootMoteTokens.tabular.copyWith(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    color: pColor,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: SegmentedButton<GamepadPreset>(
-                  showSelectedIcon: false,
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  segments: const [
-                    ButtonSegment(value: GamepadPreset.xbox, label: Text('Xbox', style: TextStyle(fontSize: 11))),
-                    ButtonSegment(value: GamepadPreset.playstation, label: Text('DualSense', style: TextStyle(fontSize: 11))),
-                    ButtonSegment(value: GamepadPreset.racing, label: Text('Volant', style: TextStyle(fontSize: 11))),
-                  ],
-                  selected: {_preset},
-                  onSelectionChanged: (s) => _selectPreset(s.first),
-                ),
-              ),
-              IconButton(
-                tooltip: _landscape ? 'Portrait' : 'Paysage',
-                icon: Icon(
-                  _landscape ? Icons.stay_current_portrait_rounded : Icons.stay_current_landscape_rounded,
-                  size: 20,
-                ),
-                onPressed: _toggleOrientation,
-              ),
-              IconButton(
-                tooltip: 'Configurer la manette',
-                icon: const Icon(Icons.tune_rounded, size: 20),
-                onPressed: _openConfigSheet,
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 6),
-
-          // Sculpted Hardware Controller Chassis
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: isPs
-                      ? const [Color(0xFF1A1F2B), Color(0xFF11151E)]
-                      : const [Color(0xFF171B22), Color(0xFF0E1117)],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
+                color: pColor.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: pColor),
+              ),
+              child: Text(
+                'Joueur $slot',
+                style: RootMoteTokens.tabular.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: pColor,
                 ),
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: const Color(0xFF2D3648), width: 1.5),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black54,
-                    offset: Offset(0, 6),
-                    blurRadius: 16,
-                  ),
-                ],
               ),
-              child: Column(
-                children: [
-                  // Curved Shoulder Triggers & Bumpers + Gyro Strip
-                  Row(
-                    children: [
-                      _ShoulderTrigger(
-                        label: isPs ? 'L2' : 'LT',
-                        isLeft: true,
-                        onChanged: (down) {
-                          _state.lt = down ? 255 : 0;
-                          _emitState();
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      _ShoulderBumper(
-                        label: isPs ? 'L1' : 'LB',
-                        onChanged: (down) => _setButton(GamepadBtn.lb, down),
-                      ),
-                      const Spacer(),
-                      FilterChip(
-                        visualDensity: VisualDensity.compact,
-                        avatar: const Icon(Icons.screen_rotation_alt_rounded, size: 14),
-                        label: Text(_gyroEnabled ? 'Gyro ON' : 'Gyro', style: const TextStyle(fontSize: 11)),
-                        selected: _gyroEnabled,
-                        onSelected: _toggleGyro,
-                      ),
-                      if (_gyroEnabled) ...[
-                        const SizedBox(width: 4),
-                        ActionChip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(
-                            _gyroMode == GyroMode.rightStick ? 'Stick D' : 'Souris',
-                            style: const TextStyle(fontSize: 10),
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _gyroMode = _gyroMode == GyroMode.rightStick
-                                  ? GyroMode.mouse
-                                  : GyroMode.rightStick;
-                            });
-                          },
-                        ),
-                      ],
-                      const Spacer(),
-                      _ShoulderBumper(
-                        label: isPs ? 'R1' : 'RB',
-                        onChanged: (down) => _setButton(GamepadBtn.rb, down),
-                      ),
-                      const SizedBox(width: 6),
-                      _ShoulderTrigger(
-                        label: isPs ? 'R2' : 'RT',
-                        isLeft: false,
-                        onChanged: (down) {
-                          _state.rt = down ? 255 : 0;
-                          _emitState();
-                        },
-                      ),
-                    ],
-                  ),
+            ),
+          ],
+        ),
 
-                  const SizedBox(height: 8),
-
-                  // Controller Surface
-                  Expanded(
-                    child: _preset == GamepadPreset.racing
-                        ? _buildRacingLayout()
-                        : _buildStandardLayout(isPs: isPs, pColor: pColor),
-                  ),
-                ],
-              ),
+        if (widget.client.isConnected && !widget.client.hasGamepad) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2B2110),
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+              border: Border.all(color: RootMoteTokens.amber.withValues(alpha: 0.45)),
+            ),
+            child: const Text(
+              'Windows : installez ViGEmBus (winget install Nefarius.ViGEmBus) pour que vos jeux PC détectent les manettes J1–J4.',
+              style: TextStyle(fontSize: 12, color: Color(0xFFFDE68A)),
             ),
           ),
         ],
+
+        const SizedBox(height: 18),
+
+        // Create New Custom Profile CTA
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(double.infinity, 48),
+            side: const BorderSide(color: RootMoteTokens.border),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+            ),
+          ),
+          onPressed: () => _openProfileEditor(),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Créer une manette personnalisée'),
+        ),
+
+        const SizedBox(height: 16),
+
+        // Profile Cards
+        ..._profiles.asMap().entries.map((entry) {
+          final idx = entry.key;
+          final p = entry.value;
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: RootMoteTokens.surface,
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+              border: Border.all(color: RootMoteTokens.border),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: RootMoteTokens.surfaceRaised,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(p.icon, color: RootMoteTokens.signal, size: 24),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        p.name,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${p.styleLabel} · ${p.sensitivity.toStringAsFixed(1)}×${p.gyroEnabled ? " · Gyro" : ""}',
+                        style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Modifier',
+                  icon: const Icon(Icons.tune_rounded, color: RootMoteTokens.textSecondary),
+                  onPressed: () => _openProfileEditor(existing: p),
+                ),
+                if (idx >= 3)
+                  IconButton(
+                    tooltip: 'Supprimer',
+                    icon: const Icon(Icons.delete_outline_rounded, color: RootMoteTokens.danger),
+                    onPressed: () => setState(() => _profiles.removeAt(idx)),
+                  ),
+                const SizedBox(width: 4),
+                FilledButton.icon(
+                  onPressed: () => _launchGamepad(p),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: const Text('Jouer'),
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+/// True Fullscreen Immersive Landscape Gamepad (100% of screen, zero clipped controls!)
+class _GamepadFullscreenPage extends StatefulWidget {
+  final RootMoteClient client;
+  final GamepadProfile profile;
+  final Color playerColor;
+
+  const _GamepadFullscreenPage({
+    required this.client,
+    required this.profile,
+    required this.playerColor,
+  });
+
+  @override
+  State<_GamepadFullscreenPage> createState() => _GamepadFullscreenPageState();
+}
+
+class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
+  final GamepadState _state = GamepadState();
+  double _wheelAngle = 0.0;
+  StreamSubscription<GyroscopeEvent>? _gyroSub;
+  StreamSubscription<AccelerometerEvent>? _accelSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // Lock to immersive fullscreen landscape
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    _syncSensors();
+  }
+
+  void _syncSensors() {
+    _gyroSub?.cancel();
+    _accelSub?.cancel();
+    _gyroSub = null;
+    _accelSub = null;
+
+    if (widget.profile.style == GamepadStyle.racing) {
+      _accelSub = accelerometerEventStream(
+        samplingPeriod: const Duration(milliseconds: 16),
+      ).listen((ev) {
+        final raw = (ev.y / 6.5).clamp(-1.0, 1.0);
+        final steered = applyRadialDeadzone(raw, widget.profile.deadzone);
+        _state.lx = (steered * 32767).round();
+        _emit();
+        if (mounted) setState(() => _wheelAngle = steered * 1.25);
+      });
+    } else if (widget.profile.gyroEnabled) {
+      _gyroSub = gyroscopeEventStream(
+        samplingPeriod: const Duration(milliseconds: 12),
+      ).listen((ev) {
+        final s = widget.profile.sensitivity;
+        final gx = (ev.x * 100 * s).round();
+        final gy = (ev.y * 100 * s).round();
+        final gz = (ev.z * 100 * s).round();
+        if (gx.abs() > 2 || gy.abs() > 2 || gz.abs() > 2) {
+          widget.client.sendGyro(gx, gy, gz, widget.profile.gyroMode);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _gyroSub?.cancel();
+    _accelSub?.cancel();
+    // Release all buttons on exit
+    widget.client.sendGamepad(GamepadState());
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    super.dispose();
+  }
+
+  void _emit() => widget.client.sendGamepad(_state);
+
+  void _setBtn(int mask, bool down) {
+    if (down) {
+      _state.buttons |= mask;
+      if (widget.client.hapticsEnabled) HapticFeedback.lightImpact();
+    } else {
+      _state.buttons &= ~mask;
+    }
+    _emit();
+  }
+
+  void _openPauseMenu() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: RootMoteTokens.surface,
+          title: Text('${widget.profile.name} · J${widget.client.playerSlot}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.profile.style != GamepadStyle.racing)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Gyroscope'),
+                  value: widget.profile.gyroEnabled,
+                  onChanged: (v) {
+                    setDlg(() => widget.profile.gyroEnabled = v);
+                    _syncSensors();
+                  },
+                ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Vibrations (Haptique)'),
+                value: widget.client.hapticsEnabled,
+                onChanged: (v) => setDlg(() => widget.client.hapticsEnabled = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Reprendre'),
+            ),
+            FilledButton.tonal(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.pop(context);
+              },
+              child: const Text('Quitter la manette'),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildStandardLayout({required bool isPs, required Color pColor}) {
-    final stickSize = 128.0 * _controlScale;
-    final clusterSize = 138.0 * _controlScale;
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.profile;
+    final isPs = p.style == GamepadStyle.playstation;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0C10),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final h = box.maxHeight;
+            final w = box.maxWidth;
+            // Adaptive sizes guaranteed to fit ANY landscape phone without clipping!
+            final stickSize = (h * 0.42 * p.scale).clamp(96.0, 154.0);
+            final clusterSize = (h * 0.45 * p.scale).clamp(112.0, 166.0);
+            final dpadSize = (h * 0.36 * p.scale).clamp(94.0, 134.0);
+
+            return Stack(
+              children: [
+                // Main Ergonomic Chassis
+                Positioned.fill(
+                  child: Container(
+                    margin: const EdgeInsets.all(6),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF171B23), Color(0xFF0E1117)],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(color: const Color(0xFF283142), width: 1.5),
+                    ),
+                    child: Column(
+                      children: [
+                        // Top Shoulder Row (Triggers + Bumpers + Discrete Pause Menu)
+                        Row(
+                          children: [
+                            _ShoulderBtn(
+                              label: isPs ? 'L2' : 'LT',
+                              wide: true,
+                              onChanged: (d) {
+                                _state.lt = d ? 255 : 0;
+                                _emit();
+                              },
+                            ),
+                            const SizedBox(width: 8),
+                            _ShoulderBtn(
+                              label: isPs ? 'L1' : 'LB',
+                              wide: false,
+                              onChanged: (d) => _setBtn(GamepadBtn.lb, d),
+                            ),
+                            const Spacer(),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: _openPauseMenu,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: RootMoteTokens.surfaceRaised,
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: widget.playerColor.withValues(alpha: 0.7)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.menu_rounded, size: 15, color: widget.playerColor),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'J${widget.client.playerSlot} · ${p.name}',
+                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            _ShoulderBtn(
+                              label: isPs ? 'R1' : 'RB',
+                              wide: false,
+                              onChanged: (d) => _setBtn(GamepadBtn.rb, d),
+                            ),
+                            const SizedBox(width: 8),
+                            _ShoulderBtn(
+                              label: isPs ? 'R2' : 'RT',
+                              wide: true,
+                              onChanged: (d) {
+                                _state.rt = d ? 255 : 0;
+                                _emit();
+                              },
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 6),
+
+                        // Playable Area
+                        Expanded(
+                          child: p.style == GamepadStyle.racing
+                              ? _buildRacingFullscreen(h)
+                              : _buildStandardFullscreen(
+                                  isPs: isPs,
+                                  w: w,
+                                  stickSize: stickSize,
+                                  clusterSize: clusterSize,
+                                  dpadSize: dpadSize,
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStandardFullscreen({
+    required bool isPs,
+    required double w,
+    required double stickSize,
+    required double clusterSize,
+    required double dpadSize,
+  }) {
+    final p = widget.profile;
 
     return Row(
       children: [
-        // Left Side: Stick & Unified Cross D-Pad
+        // Left Zone: Left Stick + Optional D-Pad side-by-side in landscape!
         Expanded(
-          child: Column(
+          flex: 4,
+          child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: isPs
-                ? [
-                    _UnifiedCrossDPad(onButton: _setButton),
-                    _RealisticThumbstick(
-                      label: 'L3',
-                      size: stickSize,
-                      accent: pColor,
-                      onMove: (x, y) {
-                        final sx = applyRadialDeadzone(x * _stickSensitivity, _deadzone);
-                        final sy = applyRadialDeadzone(y * _stickSensitivity, _deadzone);
-                        _state.lx = (sx * 32767).round();
-                        _state.ly = (-sy * 32767).round();
-                        _emitState();
-                      },
-                    ),
-                  ]
-                : [
-                    _RealisticThumbstick(
-                      label: 'L',
-                      size: stickSize,
-                      accent: pColor,
-                      onMove: (x, y) {
-                        final sx = applyRadialDeadzone(x * _stickSensitivity, _deadzone);
-                        final sy = applyRadialDeadzone(y * _stickSensitivity, _deadzone);
-                        _state.lx = (sx * 32767).round();
-                        _state.ly = (-sy * 32767).round();
-                        _emitState();
-                      },
-                    ),
-                    _UnifiedCrossDPad(onButton: _setButton),
-                  ],
+            children: [
+              _RealisticThumbstick(
+                label: isPs ? 'L3' : 'L',
+                size: stickSize,
+                accent: widget.playerColor,
+                onMove: (x, y) {
+                  final sx = applyRadialDeadzone(x * p.sensitivity, p.deadzone);
+                  final sy = applyRadialDeadzone(y * p.sensitivity, p.deadzone);
+                  _state.lx = (sx * 32767).round();
+                  _state.ly = (-sy * 32767).round();
+                  _emit();
+                },
+              ),
+              if (p.showDpad && w > 540)
+                _UnifiedCrossDPad(size: dpadSize, onButton: _setBtn),
+            ],
           ),
         ),
 
-        // Center Console: View/Share + Illuminated Guide/PS + Menu/Options
+        // Center Menu Buttons
         Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _CenterPillBtn(isPs ? 'SHARE' : 'VIEW', (d) => _setButton(GamepadBtn.back, d)),
-            const SizedBox(height: 16),
-            _GuideHomeBtn(
-              label: isPs ? 'PS' : 'X',
-              accent: pColor,
-              onChanged: (d) => _setButton(GamepadBtn.guide, d),
-            ),
-            const SizedBox(height: 16),
-            _CenterPillBtn(isPs ? 'OPT' : 'MENU', (d) => _setButton(GamepadBtn.start, d)),
+            _MiniPill(isPs ? 'SHARE' : 'VIEW', (d) => _setBtn(GamepadBtn.back, d)),
+            const SizedBox(height: 14),
+            _MiniPill(isPs ? 'PS' : 'HOME', (d) => _setBtn(GamepadBtn.guide, d), accent: widget.playerColor),
+            const SizedBox(height: 14),
+            _MiniPill(isPs ? 'OPT' : 'MENU', (d) => _setBtn(GamepadBtn.start, d)),
           ],
         ),
 
-        // Right Side: Acrylic Face Buttons & Right Stick
+        // Right Zone: Optional Right Stick + Acrylic Face Cluster side-by-side!
         Expanded(
-          child: Column(
+          flex: 4,
+          child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              _AcrylicFaceCluster(isPs: isPs, size: clusterSize, onButton: _setButton),
-              _RealisticThumbstick(
-                label: isPs ? 'R3' : 'R',
-                size: stickSize,
-                accent: pColor,
-                onMove: (x, y) {
-                  final sx = applyRadialDeadzone(x * _stickSensitivity, _deadzone);
-                  final sy = applyRadialDeadzone(y * _stickSensitivity, _deadzone);
-                  _state.rx = (sx * 32767).round();
-                  _state.ry = (-sy * 32767).round();
-                  _emitState();
-                },
-              ),
+              if (p.showRightStick && w > 540)
+                _RealisticThumbstick(
+                  label: isPs ? 'R3' : 'R',
+                  size: stickSize * 0.92,
+                  accent: widget.playerColor,
+                  onMove: (x, y) {
+                    final sx = applyRadialDeadzone(x * p.sensitivity, p.deadzone);
+                    final sy = applyRadialDeadzone(y * p.sensitivity, p.deadzone);
+                    _state.rx = (sx * 32767).round();
+                    _state.ry = (-sy * 32767).round();
+                    _emit();
+                  },
+                ),
+              _AcrylicFaceCluster(isPs: isPs, size: clusterSize, onButton: _setBtn),
             ],
           ),
         ),
@@ -477,86 +732,68 @@ class _GamepadScreenState extends State<GamepadScreen> {
     );
   }
 
-  Widget _buildRacingLayout() {
+  Widget _buildRacingFullscreen(double h) {
+    final wheelSize = (h * 0.65).clamp(130.0, 210.0);
     return Row(
       children: [
-        // Left Metal Brake Pedal + Handbrake
         Expanded(
           child: Column(
             children: [
               Expanded(
                 flex: 3,
-                child: _MetalPedalBtn(
+                child: _MetalPedal(
                   label: 'FREIN',
                   accent: RootMoteTokens.danger,
-                  onChanged: (down) {
-                    _state.lt = down ? 255 : 0;
-                    _emitState();
+                  onChanged: (d) {
+                    _state.lt = d ? 255 : 0;
+                    _emit();
                   },
                 ),
               ),
               const SizedBox(height: 8),
               Expanded(
-                child: _MetalPedalBtn(
+                child: _MetalPedal(
                   label: 'FREIN À MAIN',
                   accent: RootMoteTokens.amber,
-                  onChanged: (down) => _setButton(GamepadBtn.b, down),
+                  onChanged: (d) => _setBtn(GamepadBtn.b, d),
                 ),
               ),
             ],
           ),
         ),
-
-        // Center Motorsport Steering Wheel
         Expanded(
           flex: 2,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Transform.rotate(
-                angle: _wheelAngle,
-                child: SizedBox(
-                  width: 164,
-                  height: 164,
-                  child: CustomPaint(
-                    painter: _SteeringWheelPainter(),
-                  ),
-                ),
+          child: Center(
+            child: Transform.rotate(
+              angle: _wheelAngle,
+              child: SizedBox(
+                width: wheelSize,
+                height: wheelSize,
+                child: CustomPaint(painter: _SteeringWheelPainter()),
               ),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _CenterPillBtn('VITESSE −', (d) => _setButton(GamepadBtn.lb, d)),
-                  const SizedBox(width: 12),
-                  _CenterPillBtn('VITESSE +', (d) => _setButton(GamepadBtn.rb, d)),
-                ],
-              ),
-            ],
+            ),
           ),
         ),
-
-        // Right Metal Accelerator Pedal + Nitro
         Expanded(
           child: Column(
             children: [
               Expanded(
                 flex: 3,
-                child: _MetalPedalBtn(
+                child: _MetalPedal(
                   label: 'GAZ',
                   accent: RootMoteTokens.signal,
-                  onChanged: (down) {
-                    _state.rt = down ? 255 : 0;
-                    _emitState();
+                  onChanged: (d) {
+                    _state.rt = d ? 255 : 0;
+                    _emit();
                   },
                 ),
               ),
               const SizedBox(height: 8),
               Expanded(
-                child: _MetalPedalBtn(
+                child: _MetalPedal(
                   label: 'NITRO',
                   accent: const Color(0xFF38BDF8),
-                  onChanged: (down) => _setButton(GamepadBtn.a, down),
+                  onChanged: (d) => _setBtn(GamepadBtn.a, d),
                 ),
               ),
             ],
@@ -571,53 +808,39 @@ class _SteeringWheelPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = Offset(size.width / 2, size.height / 2);
-    final r = size.width / 2 - 10;
+    final r = size.width / 2 - 12;
 
-    // Outer leather/carbon rim
-    final rimPaint = Paint()
-      ..color = const Color(0xFF1F242E)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 18;
-    canvas.drawCircle(c, r, rimPaint);
-
-    // Subtle rim border highlight
-    final rimEdge = Paint()
-      ..color = const Color(0xFF3A4458)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    canvas.drawCircle(c, r + 9, rimEdge);
-    canvas.drawCircle(c, r - 9, rimEdge);
-
-    // Red top-center motorsport marker
-    final markerPaint = Paint()
-      ..color = const Color(0xFFEF4444)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 18
-      ..strokeCap = StrokeCap.butt;
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..color = const Color(0xFF1F242E)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 20,
+    );
     canvas.drawArc(
       Rect.fromCircle(center: c, radius: r),
-      -math.pi / 2 - 0.12,
-      0.24,
+      -math.pi / 2 - 0.14,
+      0.28,
       false,
-      markerPaint,
+      Paint()
+        ..color = const Color(0xFFEF4444)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 20,
     );
-
-    // 3 brushed aluminum spokes
-    final spokePaint = Paint()
+    final spoke = Paint()
       ..color = const Color(0xFF2D3545)
       ..strokeWidth = 12
       ..strokeCap = StrokeCap.round;
-    canvas.drawLine(c, Offset(c.dx - r + 10, c.dy + 6), spokePaint);
-    canvas.drawLine(c, Offset(c.dx + r - 10, c.dy + 6), spokePaint);
-    canvas.drawLine(c, Offset(c.dx, c.dy + r - 10), spokePaint);
-
-    // Center horn hub
+    canvas.drawLine(c, Offset(c.dx - r + 10, c.dy + 6), spoke);
+    canvas.drawLine(c, Offset(c.dx + r - 10, c.dy + 6), spoke);
+    canvas.drawLine(c, Offset(c.dx, c.dy + r - 10), spoke);
     canvas.drawCircle(c, 26, Paint()..color = const Color(0xFF141820));
     canvas.drawCircle(
       c,
       26,
       Paint()
-        ..color = RootMoteTokens.signal.withValues(alpha: 0.7)
+        ..color = RootMoteTokens.signal
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
     );
@@ -661,10 +884,7 @@ class _RealisticThumbstickState extends State<_RealisticThumbstick> {
       _knob = delta;
       _active = true;
     });
-    widget.onMove(
-      (delta.dx / maxDist).clamp(-1.0, 1.0),
-      (delta.dy / maxDist).clamp(-1.0, 1.0),
-    );
+    widget.onMove((delta.dx / maxDist).clamp(-1.0, 1.0), (delta.dy / maxDist).clamp(-1.0, 1.0));
   }
 
   void _reset() {
@@ -690,23 +910,13 @@ class _RealisticThumbstickState extends State<_RealisticThumbstick> {
           shape: BoxShape.circle,
           color: const Color(0xFF0A0C10),
           border: Border.all(
-            color: _active ? widget.accent.withValues(alpha: 0.65) : const Color(0xFF283142),
+            color: _active ? widget.accent.withValues(alpha: 0.7) : const Color(0xFF283142),
             width: 2,
           ),
         ),
         child: Stack(
           alignment: Alignment.center,
           children: [
-            // Recessed travel ring
-            Container(
-              width: widget.size * 0.72,
-              height: widget.size * 0.72,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFF1A202C), width: 1.5),
-              ),
-            ),
-            // Concave rubberized thumbcap
             Transform.translate(
               offset: _knob,
               child: Container(
@@ -723,12 +933,8 @@ class _RealisticThumbstickState extends State<_RealisticThumbstick> {
                     color: _active ? widget.accent : const Color(0xFF475569),
                     width: 2,
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.7),
-                      offset: Offset(_knob.dx * 0.12, 4 + _knob.dy * 0.12),
-                      blurRadius: 10,
-                    ),
+                  boxShadow: const [
+                    BoxShadow(color: Colors.black54, offset: Offset(0, 4), blurRadius: 8),
                   ],
                 ),
                 child: Text(
@@ -749,77 +955,48 @@ class _RealisticThumbstickState extends State<_RealisticThumbstick> {
 }
 
 class _UnifiedCrossDPad extends StatelessWidget {
+  final double size;
   final void Function(int mask, bool pressed) onButton;
-  const _UnifiedCrossDPad({required this.onButton});
+  const _UnifiedCrossDPad({required this.size, required this.onButton});
 
   @override
   Widget build(BuildContext context) {
+    final arm = size * 0.34;
     return SizedBox(
-      width: 118,
-      height: 118,
+      width: size,
+      height: size,
       child: Stack(
         alignment: Alignment.center,
         children: [
-          // Recessed circular base
           Container(
-            width: 116,
-            height: 116,
+            width: size,
+            height: size,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: const Color(0xFF0A0C10),
               border: Border.all(color: const Color(0xFF232B3A)),
             ),
           ),
-          // Joined cross arms
           Align(
             alignment: Alignment.topCenter,
-            child: _CrossArm(
-              icon: Icons.keyboard_arrow_up_rounded,
-              radius: const BorderRadius.vertical(top: Radius.circular(8)),
-              onChanged: (d) => onButton(GamepadBtn.dpadUp, d),
-            ),
+            child: _CrossArm(arm, Icons.keyboard_arrow_up_rounded, (d) => onButton(GamepadBtn.dpadUp, d)),
           ),
           Align(
             alignment: Alignment.bottomCenter,
-            child: _CrossArm(
-              icon: Icons.keyboard_arrow_down_rounded,
-              radius: const BorderRadius.vertical(bottom: Radius.circular(8)),
-              onChanged: (d) => onButton(GamepadBtn.dpadDown, d),
-            ),
+            child: _CrossArm(arm, Icons.keyboard_arrow_down_rounded, (d) => onButton(GamepadBtn.dpadDown, d)),
           ),
           Align(
             alignment: Alignment.centerLeft,
-            child: _CrossArm(
-              icon: Icons.keyboard_arrow_left_rounded,
-              radius: const BorderRadius.horizontal(left: Radius.circular(8)),
-              onChanged: (d) => onButton(GamepadBtn.dpadLeft, d),
-            ),
+            child: _CrossArm(arm, Icons.keyboard_arrow_left_rounded, (d) => onButton(GamepadBtn.dpadLeft, d)),
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: _CrossArm(
-              icon: Icons.keyboard_arrow_right_rounded,
-              radius: const BorderRadius.horizontal(right: Radius.circular(8)),
-              onChanged: (d) => onButton(GamepadBtn.dpadRight, d),
-            ),
+            child: _CrossArm(arm, Icons.keyboard_arrow_right_rounded, (d) => onButton(GamepadBtn.dpadRight, d)),
           ),
-          // Center concave pivot
           Container(
-            width: 34,
-            height: 34,
-            decoration: const BoxDecoration(
-              color: Color(0xFF1F2633),
-            ),
-            child: Center(
-              child: Container(
-                width: 14,
-                height: 14,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Color(0xFF141820),
-                ),
-              ),
-            ),
+            width: arm * 0.85,
+            height: arm * 0.85,
+            color: const Color(0xFF1F2633),
           ),
         ],
       ),
@@ -828,10 +1005,10 @@ class _UnifiedCrossDPad extends StatelessWidget {
 }
 
 class _CrossArm extends StatefulWidget {
+  final double size;
   final IconData icon;
-  final BorderRadius radius;
   final ValueChanged<bool> onChanged;
-  const _CrossArm({required this.icon, required this.radius, required this.onChanged});
+  const _CrossArm(this.size, this.icon, this.onChanged);
 
   @override
   State<_CrossArm> createState() => _CrossArmState();
@@ -858,16 +1035,15 @@ class _CrossArmState extends State<_CrossArm> {
         }
       },
       child: Container(
-        width: 38,
-        height: 40,
+        width: widget.size,
+        height: widget.size,
         decoration: BoxDecoration(
           color: _down ? RootMoteTokens.signal : const Color(0xFF252D3D),
-          borderRadius: widget.radius,
-          border: Border.all(color: const Color(0xFF333E52), width: 1),
+          borderRadius: BorderRadius.circular(6),
         ),
         child: Icon(
           widget.icon,
-          size: 22,
+          size: widget.size * 0.65,
           color: _down ? const Color(0xFF061B14) : RootMoteTokens.textPrimary,
         ),
       ),
@@ -883,6 +1059,7 @@ class _AcrylicFaceCluster extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final btnSize = (size * 0.34).clamp(40.0, 56.0);
     return SizedBox(
       width: size,
       height: size,
@@ -890,7 +1067,8 @@ class _AcrylicFaceCluster extends StatelessWidget {
         children: [
           Align(
             alignment: Alignment.topCenter,
-            child: _AcrylicFaceBtn(
+            child: _AcrylicBtn(
+              btnSize,
               isPs ? '△' : 'Y',
               isPs ? const Color(0xFF10B981) : const Color(0xFFFBBF24),
               (d) => onButton(GamepadBtn.y, d),
@@ -898,7 +1076,8 @@ class _AcrylicFaceCluster extends StatelessWidget {
           ),
           Align(
             alignment: Alignment.bottomCenter,
-            child: _AcrylicFaceBtn(
+            child: _AcrylicBtn(
+              btnSize,
               isPs ? '✕' : 'A',
               isPs ? const Color(0xFF60A5FA) : const Color(0xFF22C55E),
               (d) => onButton(GamepadBtn.a, d),
@@ -906,7 +1085,8 @@ class _AcrylicFaceCluster extends StatelessWidget {
           ),
           Align(
             alignment: Alignment.centerLeft,
-            child: _AcrylicFaceBtn(
+            child: _AcrylicBtn(
+              btnSize,
               isPs ? '□' : 'X',
               isPs ? const Color(0xFFF472B6) : const Color(0xFF3B82F6),
               (d) => onButton(GamepadBtn.x, d),
@@ -914,7 +1094,8 @@ class _AcrylicFaceCluster extends StatelessWidget {
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: _AcrylicFaceBtn(
+            child: _AcrylicBtn(
+              btnSize,
               isPs ? '○' : 'B',
               const Color(0xFFEF4444),
               (d) => onButton(GamepadBtn.b, d),
@@ -926,17 +1107,18 @@ class _AcrylicFaceCluster extends StatelessWidget {
   }
 }
 
-class _AcrylicFaceBtn extends StatefulWidget {
+class _AcrylicBtn extends StatefulWidget {
+  final double size;
   final String label;
   final Color accent;
   final ValueChanged<bool> onChanged;
-  const _AcrylicFaceBtn(this.label, this.accent, this.onChanged);
+  const _AcrylicBtn(this.size, this.label, this.accent, this.onChanged);
 
   @override
-  State<_AcrylicFaceBtn> createState() => _AcrylicFaceBtnState();
+  State<_AcrylicBtn> createState() => _AcrylicBtnState();
 }
 
-class _AcrylicFaceBtnState extends State<_AcrylicFaceBtn> {
+class _AcrylicBtnState extends State<_AcrylicBtn> {
   bool _down = false;
 
   @override
@@ -957,11 +1139,11 @@ class _AcrylicFaceBtnState extends State<_AcrylicFaceBtn> {
         }
       },
       child: AnimatedScale(
-        scale: _down ? 0.92 : 1.0,
+        scale: _down ? 0.91 : 1.0,
         duration: const Duration(milliseconds: 45),
         child: Container(
-          width: 46,
-          height: 46,
+          width: widget.size,
+          height: widget.size,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
@@ -976,18 +1158,14 @@ class _AcrylicFaceBtnState extends State<_AcrylicFaceBtn> {
               width: 2,
             ),
             boxShadow: const [
-              BoxShadow(
-                color: Colors.black54,
-                offset: Offset(0, 3),
-                blurRadius: 6,
-              ),
+              BoxShadow(color: Colors.black54, offset: Offset(0, 3), blurRadius: 6),
             ],
           ),
           child: Text(
             widget.label,
             style: TextStyle(
               fontWeight: FontWeight.w800,
-              fontSize: 17,
+              fontSize: widget.size * 0.38,
               color: _down ? const Color(0xFF0A0D12) : widget.accent,
             ),
           ),
@@ -997,17 +1175,17 @@ class _AcrylicFaceBtnState extends State<_AcrylicFaceBtn> {
   }
 }
 
-class _ShoulderTrigger extends StatefulWidget {
+class _ShoulderBtn extends StatefulWidget {
   final String label;
-  final bool isLeft;
+  final bool wide;
   final ValueChanged<bool> onChanged;
-  const _ShoulderTrigger({required this.label, required this.isLeft, required this.onChanged});
+  const _ShoulderBtn({required this.label, required this.wide, required this.onChanged});
 
   @override
-  State<_ShoulderTrigger> createState() => _ShoulderTriggerState();
+  State<_ShoulderBtn> createState() => _ShoulderBtnState();
 }
 
-class _ShoulderTriggerState extends State<_ShoulderTrigger> {
+class _ShoulderBtnState extends State<_ShoulderBtn> {
   bool _down = false;
 
   @override
@@ -1016,7 +1194,7 @@ class _ShoulderTriggerState extends State<_ShoulderTrigger> {
       onPointerDown: (_) {
         setState(() => _down = true);
         widget.onChanged(true);
-        HapticFeedback.mediumImpact();
+        HapticFeedback.lightImpact();
       },
       onPointerUp: (_) {
         setState(() => _down = false);
@@ -1028,20 +1206,12 @@ class _ShoulderTriggerState extends State<_ShoulderTrigger> {
           widget.onChanged(false);
         }
       },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 45),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: widget.wide ? 22 : 16, vertical: 8),
         decoration: BoxDecoration(
           color: _down ? RootMoteTokens.signal : const Color(0xFF232A38),
-          borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(widget.isLeft ? 18 : 6),
-            topRight: Radius.circular(widget.isLeft ? 6 : 18),
-            bottomLeft: const Radius.circular(8),
-            bottomRight: const Radius.circular(8),
-          ),
-          border: Border.all(
-            color: _down ? RootMoteTokens.signal : const Color(0xFF39445A),
-          ),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _down ? RootMoteTokens.signal : const Color(0xFF39445A)),
         ),
         child: Text(
           widget.label,
@@ -1056,20 +1226,22 @@ class _ShoulderTriggerState extends State<_ShoulderTrigger> {
   }
 }
 
-class _ShoulderBumper extends StatefulWidget {
+class _MiniPill extends StatefulWidget {
   final String label;
   final ValueChanged<bool> onChanged;
-  const _ShoulderBumper({required this.label, required this.onChanged});
+  final Color? accent;
+  const _MiniPill(this.label, this.onChanged, {this.accent});
 
   @override
-  State<_ShoulderBumper> createState() => _ShoulderBumperState();
+  State<_MiniPill> createState() => _MiniPillState();
 }
 
-class _ShoulderBumperState extends State<_ShoulderBumper> {
+class _MiniPillState extends State<_MiniPill> {
   bool _down = false;
 
   @override
   Widget build(BuildContext context) {
+    final c = widget.accent ?? RootMoteTokens.signal;
     return Listener(
       onPointerDown: (_) {
         setState(() => _down = true);
@@ -1086,120 +1258,18 @@ class _ShoulderBumperState extends State<_ShoulderBumper> {
         }
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: _down ? RootMoteTokens.signal : const Color(0xFF1A202B),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFF333E52)),
-        ),
-        child: Text(
-          widget.label,
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 11,
-            color: _down ? const Color(0xFF061B14) : RootMoteTokens.textSecondary,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GuideHomeBtn extends StatefulWidget {
-  final String label;
-  final Color accent;
-  final ValueChanged<bool> onChanged;
-  const _GuideHomeBtn({required this.label, required this.accent, required this.onChanged});
-
-  @override
-  State<_GuideHomeBtn> createState() => _GuideHomeBtnState();
-}
-
-class _GuideHomeBtnState extends State<_GuideHomeBtn> {
-  bool _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Listener(
-      onPointerDown: (_) {
-        setState(() => _down = true);
-        widget.onChanged(true);
-      },
-      onPointerUp: (_) {
-        setState(() => _down = false);
-        widget.onChanged(false);
-      },
-      onPointerCancel: (_) {
-        if (_down) {
-          setState(() => _down = false);
-          widget.onChanged(false);
-        }
-      },
-      child: Container(
-        width: 40,
-        height: 40,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: _down ? widget.accent : const Color(0xFF1C222E),
-          border: Border.all(color: widget.accent, width: 2),
-        ),
-        child: Text(
-          widget.label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
-            color: _down ? const Color(0xFF061B14) : widget.accent,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CenterPillBtn extends StatefulWidget {
-  final String label;
-  final ValueChanged<bool> onChanged;
-  const _CenterPillBtn(this.label, this.onChanged);
-
-  @override
-  State<_CenterPillBtn> createState() => _CenterPillBtnState();
-}
-
-class _CenterPillBtnState extends State<_CenterPillBtn> {
-  bool _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Listener(
-      onPointerDown: (_) {
-        setState(() => _down = true);
-        widget.onChanged(true);
-      },
-      onPointerUp: (_) {
-        setState(() => _down = false);
-        widget.onChanged(false);
-      },
-      onPointerCancel: (_) {
-        if (_down) {
-          setState(() => _down = false);
-          widget.onChanged(false);
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: _down ? RootMoteTokens.signal : const Color(0xFF1F2633),
+          color: _down ? c : const Color(0xFF1F2633),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFF333E52)),
+          border: Border.all(color: widget.accent ?? const Color(0xFF333E52)),
         ),
         child: Text(
           widget.label,
           style: TextStyle(
-            fontSize: 9,
+            fontSize: 10,
             fontWeight: FontWeight.w700,
-            letterSpacing: 0.4,
-            color: _down ? const Color(0xFF061B14) : RootMoteTokens.textSecondary,
+            color: _down ? const Color(0xFF061B14) : (widget.accent ?? RootMoteTokens.textSecondary),
           ),
         ),
       ),
@@ -1207,17 +1277,17 @@ class _CenterPillBtnState extends State<_CenterPillBtn> {
   }
 }
 
-class _MetalPedalBtn extends StatefulWidget {
+class _MetalPedal extends StatefulWidget {
   final String label;
   final Color accent;
   final ValueChanged<bool> onChanged;
-  const _MetalPedalBtn({required this.label, required this.accent, required this.onChanged});
+  const _MetalPedal({required this.label, required this.accent, required this.onChanged});
 
   @override
-  State<_MetalPedalBtn> createState() => _MetalPedalBtnState();
+  State<_MetalPedal> createState() => _MetalPedalState();
 }
 
-class _MetalPedalBtnState extends State<_MetalPedalBtn> {
+class _MetalPedalState extends State<_MetalPedal> {
   bool _down = false;
 
   @override
@@ -1243,23 +1313,15 @@ class _MetalPedalBtnState extends State<_MetalPedalBtn> {
         width: double.infinity,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: _down
-                ? [widget.accent, widget.accent.withValues(alpha: 0.7)]
-                : [const Color(0xFF28303F), const Color(0xFF171C25)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
+          color: _down ? widget.accent : const Color(0xFF1B212C),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: widget.accent, width: 2),
         ),
         child: Text(
           widget.label,
-          textAlign: TextAlign.center,
           style: TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 13,
-            letterSpacing: 0.5,
             color: _down ? const Color(0xFF061B14) : Colors.white,
           ),
         ),

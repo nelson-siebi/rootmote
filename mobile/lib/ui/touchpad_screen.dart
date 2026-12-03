@@ -121,30 +121,11 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
             ),
           ),
 
-        // Top sensitivity control strip
+        // Minimalist top bar: only drag lock + discreet settings button (maximizes trackpad space)
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
           child: Row(
             children: [
-              const Icon(Icons.speed_rounded, size: 18, color: RootMoteTokens.textSecondary),
-              const SizedBox(width: 8),
-              Text(
-                '${_sensitivity.toStringAsFixed(1)}×',
-                style: RootMoteTokens.tabular.copyWith(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: RootMoteTokens.textPrimary,
-                ),
-              ),
-              Expanded(
-                child: Slider(
-                  value: _sensitivity,
-                  min: 0.5,
-                  max: 4.0,
-                  divisions: 14,
-                  onChanged: (v) => setState(() => _sensitivity = v),
-                ),
-              ),
               FilterChip(
                 label: const Text('Glisser', style: TextStyle(fontSize: 12)),
                 selected: _dragLock,
@@ -152,6 +133,62 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                   setState(() => _dragLock = v);
                   widget.client.sendMouseButton(MouseBtn.left, v);
                   HapticFeedback.selectionClick();
+                },
+              ),
+              const Spacer(),
+              Text(
+                '${_sensitivity.toStringAsFixed(1)}×',
+                style: RootMoteTokens.tabular.copyWith(
+                  fontSize: 12,
+                  color: RootMoteTokens.textSecondary,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Régler la sensibilité',
+                icon: const Icon(Icons.tune_rounded, size: 20),
+                onPressed: () {
+                  showModalBottomSheet<void>(
+                    context: context,
+                    backgroundColor: RootMoteTokens.surface,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                    ),
+                    builder: (ctx) => StatefulBuilder(
+                      builder: (ctx, setModal) => Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    'Sensibilité du touchpad',
+                                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                Text(
+                                  '${_sensitivity.toStringAsFixed(1)}×',
+                                  style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal),
+                                ),
+                              ],
+                            ),
+                            Slider(
+                              value: _sensitivity,
+                              min: 0.5,
+                              max: 4.0,
+                              divisions: 14,
+                              onChanged: (v) {
+                                setModal(() => _sensitivity = v);
+                                setState(() {});
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
                 },
               ),
             ],
