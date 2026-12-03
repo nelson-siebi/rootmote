@@ -509,6 +509,7 @@ fn finish_file_upload(dest_path: &str, expected_sha256: Option<&str>) -> Result<
 
 // --- Phase 4: Bidirectional Screen Sharing & Direct Touch Control ---
 
+#[cfg(target_os = "windows")]
 fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
     let monitors = xcap::Monitor::all().map_err(|e| format!("Capture écran impossible: {e}"))?;
     let monitor = monitors
@@ -550,6 +551,67 @@ fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
         q = q.saturating_sub(15).max(25);
     }
 
+    Ok(json!({
+        "width": orig_w,
+        "height": orig_h,
+        "stream_w": rgb.width(),
+        "stream_h": rgb.height(),
+        "jpeg_b64": B64.encode(&jpeg_bytes),
+    }))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
+    let tmp = std::env::temp_dir().join("rootmote_screen.jpg");
+    let tmp_str = tmp.to_string_lossy().to_string();
+
+    // Try Wayland (grim), then X11 (import / scrot / ffmpeg)
+    let ok = Command::new("grim")
+        .args(["-t", "jpeg", "-q", &quality.clamp(25, 85).to_string(), &tmp_str])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+        || Command::new("scrot")
+            .args(["-o", "-q", &quality.clamp(25, 85).to_string(), &tmp_str])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        || Command::new("import")
+            .args(["-window", "root", &tmp_str])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+
+    if !ok || !tmp.exists() {
+        return Err("Installez grim (Wayland) ou scrot / imagemagick (X11) sur Linux pour le partage d'écran.".into());
+    }
+
+    let raw = std::fs::read(&tmp).map_err(|e| format!("Lecture capture: {e}"))?;
+    let dyn_img = image::load_from_memory(&raw).map_err(|e| format!("Décodage image: {e}"))?;
+    let orig_w = dyn_img.width();
+    let orig_h = dyn_img.height();
+    let target_w = max_width.clamp(360, 1280);
+    let resized = if orig_w > target_w {
+        let ratio = target_w as f32 / orig_w as f32;
+        let target_h = ((orig_h as f32) * ratio).round().max(1.0) as u32;
+        dyn_img.resize_exact(target_w, target_h, image::imageops::FilterType::Triangle)
+    } else {
+        dyn_img
+    };
+    let rgb = resized.to_rgb8();
+    let mut q = quality.clamp(25, 85);
+    let mut jpeg_bytes = Vec::new();
+    loop {
+        jpeg_bytes.clear();
+        let mut cursor = Cursor::new(&mut jpeg_bytes);
+        let mut enc = JpegEncoder::new_with_quality(&mut cursor, q);
+        enc.encode_image(&rgb)
+            .map_err(|e| format!("Encodage JPEG erreur: {e}"))?;
+        if jpeg_bytes.len() <= 45_000 || q <= 25 {
+            break;
+        }
+        q = q.saturating_sub(15).max(25);
+    }
     Ok(json!({
         "width": orig_w,
         "height": orig_h,
