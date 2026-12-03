@@ -20,6 +20,9 @@ class MsgType {
   static const int gyroDelta = 0x31;
 
   static const int rumble = 0x40;
+
+  static const int rpcReq = 0x50;
+  static const int rpcRes = 0x51;
 }
 
 class Capabilities {
@@ -109,6 +112,13 @@ class RumbleEvent {
     required this.smallMotor,
     required this.durationMs,
   });
+}
+
+class RpcResponse {
+  final int reqId;
+  final String json;
+
+  const RpcResponse({required this.reqId, required this.json});
 }
 
 class PairingUri {
@@ -225,6 +235,17 @@ class ProtocolCodec {
     return bd.buffer.asUint8List();
   }
 
+  static Uint8List encodeRpcReq(int reqId, String json) {
+    final bytes = utf8.encode(json);
+    final out = Uint8List(9 + bytes.length);
+    final bd = ByteData.sublistView(out);
+    bd.setUint8(0, MsgType.rpcReq);
+    bd.setUint32(1, reqId, Endian.little);
+    bd.setUint32(5, bytes.length, Endian.little);
+    out.setRange(9, out.length, bytes);
+    return out;
+  }
+
   static Object? decodeServerMessage(Uint8List payload) {
     if (payload.isEmpty) return null;
     final bd = ByteData.sublistView(payload);
@@ -247,6 +268,13 @@ class ProtocolCodec {
           smallMotor: bd.getUint8(2),
           durationMs: bd.getUint16(3, Endian.little),
         );
+      case MsgType.rpcRes:
+        if (payload.length < 9) return null;
+        final reqId = bd.getUint32(1, Endian.little);
+        final len = bd.getUint32(5, Endian.little);
+        if (payload.length < 9 + len) return null;
+        final jsonStr = utf8.decode(payload.sublist(9, 9 + len), allowMalformed: true);
+        return RpcResponse(reqId: reqId, json: jsonStr);
       default:
         return null;
     }

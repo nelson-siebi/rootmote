@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../core/client.dart';
 import '../core/theme.dart';
+import 'file_explorer_screen.dart';
+import 'system_screen.dart';
 
 /// Hub Outils V2 : chaque fonctionnalité avancée ouvrira sa propre page dédiée.
 class ToolsHubScreen extends StatelessWidget {
@@ -58,23 +60,19 @@ class ToolsHubScreen extends StatelessWidget {
         _ToolTile(
           icon: Icons.folder_open_rounded,
           title: 'Explorateur de fichiers PC',
-          subtitle: 'Parcourir disques et dossiers, détails, télécharger & envoyer',
-          badge: 'Phase 2',
-          onTap: () => _showPhaseInfo(
-            context,
-            'Explorateur de fichiers PC (Phase 2)',
-            'Parcourez vos disques Windows/Linux, consultez la taille et les détails de chaque fichier, et lancez des téléchargements ou envois directement depuis votre téléphone.',
+          subtitle: 'Parcourir disques et dossiers, détails, créer ou supprimer',
+          badge: 'Actif',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => FileExplorerScreen(client: client)),
           ),
         ),
         _ToolTile(
           icon: Icons.monitor_heart_rounded,
           title: 'Système & Presse-papiers',
           subtitle: 'CPU, RAM, disques en direct, presse-papiers PC ↔ Mobile, Veille/Arrêt',
-          badge: 'Phase 2',
-          onTap: () => _showPhaseInfo(
-            context,
-            'Système & Presse-papiers (Phase 2)',
-            'Consultez l’état matériel du PC en direct, synchronisez votre presse-papiers en 1 clic et verrouillez ou mettez en veille votre PC à distance.',
+          badge: 'Actif',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => SystemScreen(client: client)),
           ),
         ),
         _ToolTile(

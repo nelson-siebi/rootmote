@@ -46,7 +46,7 @@ where
                 match read_res {
                     Ok(_) => {
                         let frame_len = u16::from_le_bytes(len_buf) as usize;
-                        if frame_len == 0 || frame_len > 16_384 {
+                        if frame_len == 0 {
                             warn!("[{peer_label}] Invalid frame length: {frame_len}");
                             break;
                         }
@@ -106,6 +106,18 @@ where
                             Message::Ping(ts) => {
                                 let pong = Message::Pong(ts).encode_framed();
                                 if stream.write_all(&pong).await.is_err() {
+                                    break;
+                                }
+                            }
+                            Message::RpcReq { req_id, json } => {
+                                if !authenticated {
+                                    continue;
+                                }
+                                let res_json = tokio::task::spawn_blocking(move || crate::rpc::handle_rpc(&json))
+                                    .await
+                                    .unwrap_or_else(|_| r#"{"ok":false,"error":"RPC task failed"}"#.to_string());
+                                let resp = Message::RpcRes { req_id, json: res_json }.encode_framed();
+                                if stream.write_all(&resp).await.is_err() {
                                     break;
                                 }
                             }

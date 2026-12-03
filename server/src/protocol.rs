@@ -21,6 +21,9 @@ pub const MSG_GYRO_DELTA: u8 = 0x31;
 
 pub const MSG_RUMBLE: u8 = 0x40;
 
+pub const MSG_RPC_REQ: u8 = 0x50;
+pub const MSG_RPC_RES: u8 = 0x51;
+
 // Capabilities bitmask in HelloAck
 pub const CAP_MOUSE_KB: u8 = 0x01;
 pub const CAP_GAMEPAD: u8 = 0x02;
@@ -138,6 +141,14 @@ pub enum Message {
         mode: GyroMode,
     },
     Rumble(RumbleEvent),
+    RpcReq {
+        req_id: u32,
+        json: String,
+    },
+    RpcRes {
+        req_id: u32,
+        json: String,
+    },
 }
 
 impl Message {
@@ -224,6 +235,20 @@ impl Message {
                 out.put_u8(r.large_motor);
                 out.put_u8(r.small_motor);
                 out.put_u16_le(r.duration_ms);
+            }
+            Message::RpcReq { req_id, json } => {
+                let bytes = json.as_bytes();
+                out.put_u8(MSG_RPC_REQ);
+                out.put_u32_le(*req_id);
+                out.put_u32_le(bytes.len() as u32);
+                out.put_slice(bytes);
+            }
+            Message::RpcRes { req_id, json } => {
+                let bytes = json.as_bytes();
+                out.put_u8(MSG_RPC_RES);
+                out.put_u32_le(*req_id);
+                out.put_u32_le(bytes.len() as u32);
+                out.put_slice(bytes);
             }
         }
     }
@@ -337,6 +362,22 @@ impl Message {
                     small_motor: buf.get_u8(),
                     duration_ms: buf.get_u16_le(),
                 }))
+            }
+            MSG_RPC_REQ => {
+                ensure_len(buf, 8)?;
+                let req_id = buf.get_u32_le();
+                let len = buf.get_u32_le() as usize;
+                ensure_len(buf, len)?;
+                let json = String::from_utf8_lossy(&buf[..len]).into_owned();
+                Ok(Message::RpcReq { req_id, json })
+            }
+            MSG_RPC_RES => {
+                ensure_len(buf, 8)?;
+                let req_id = buf.get_u32_le();
+                let len = buf.get_u32_le() as usize;
+                ensure_len(buf, len)?;
+                let json = String::from_utf8_lossy(&buf[..len]).into_owned();
+                Ok(Message::RpcRes { req_id, json })
             }
             other => Err(anyhow!("Unknown message type: 0x{other:02X}")),
         }

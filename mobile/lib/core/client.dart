@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -113,6 +114,8 @@ class RootMoteClient extends ChangeNotifier {
   Timer? _pingTimer;
   final List<int> _rxBuffer = [];
   Completer<HelloAck>? _helloCompleter;
+  int _nextRpcId = 1;
+  final Map<int, Completer<Map<String, dynamic>>> _pendingRpc = {};
 
   TransportMode get mode => _mode;
   bool get isConnected => _connected;
@@ -453,6 +456,16 @@ class RootMoteClient extends ChangeNotifier {
       if (_hapticsEnabled) {
         _triggerRumble(decoded);
       }
+    } else if (decoded is RpcResponse) {
+      final comp = _pendingRpc.remove(decoded.reqId);
+      if (comp != null && !comp.isCompleted) {
+        try {
+          final parsed = jsonDecode(decoded.json) as Map<String, dynamic>;
+          comp.complete(parsed);
+        } catch (e) {
+          comp.complete({'ok': false, 'error': 'Réponse RPC invalide: $e'});
+        }
+      }
     }
   }
 
@@ -532,5 +545,25 @@ class RootMoteClient extends ChangeNotifier {
 
   void sendGyro(int gx, int gy, int gz, GyroMode mode) {
     _sendRealtime(ProtocolCodec.encodeGyroDelta(gx, gy, gz, mode));
+  }
+
+  /// Sends a structured RPC command to the connected PC and awaits its JSON response.
+  Future<Map<String, dynamic>> callRpc(
+    Map<String, dynamic> request, {
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    if (!_connected) {
+      return {'ok': false, 'error': 'Aucun PC connecté.'};
+    }
+    final id = _nextRpcId++;
+    final comp = Completer<Map<String, dynamic>>();
+    _pendingRpc[id] = comp;
+    _sendReliable(ProtocolCodec.encodeRpcReq(id, jsonEncode(request)));
+    try {
+      return await comp.future.timeout(timeout);
+    } on TimeoutException {
+      _pendingRpc.remove(id);
+      return {'ok': false, 'error': 'Délai dépassé : vérifiez que le serveur PC est à jour.'};
+    }
   }
 }

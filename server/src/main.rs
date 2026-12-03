@@ -1,6 +1,7 @@
 mod config;
 mod input;
 mod protocol;
+mod rpc;
 mod transport;
 mod web_ui;
 
