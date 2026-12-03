@@ -87,6 +87,19 @@ async fn main() -> Result<()> {
         });
     }
 
+    // Spawn Cloud Internet Tunnel if --cloud-url and --cloud-token are provided
+    if let (Some(cloud_url), Some(cloud_token)) = (cfg.cloud_url.clone(), cfg.cloud_token.clone()) {
+        let dev_id = cfg
+            .device_id
+            .clone()
+            .unwrap_or_else(|| pc_name.to_lowercase().replace(' ', "-"));
+        let name_clone = pc_name.clone();
+        let cloud_state = state.clone();
+        tokio::spawn(async move {
+            transport::cloud::run_cloud_tunnel(cloud_url, cloud_token, dev_id, name_clone, cloud_state).await;
+        });
+    }
+
     // Spawn Bluetooth RFCOMM server
     if !cfg.no_bluetooth {
         let bt_state = state.clone();

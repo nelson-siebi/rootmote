@@ -35,6 +35,18 @@ pub struct Config {
     /// Disable mDNS Wi-Fi auto-discovery
     #[arg(long, default_value_t = false)]
     pub no_mdns: bool,
+
+    /// Optional RootMote Cloud Relay URL for Internet remote access (e.g. https://relay.example.com)
+    #[arg(long, env = "ROOTMOTE_CLOUD_URL")]
+    pub cloud_url: Option<String>,
+
+    /// JWT token from your RootMote account for Internet remote access
+    #[arg(long, env = "ROOTMOTE_CLOUD_TOKEN")]
+    pub cloud_token: Option<String>,
+
+    /// Stable device ID for Internet pairing (defaults to PC name)
+    #[arg(long, env = "ROOTMOTE_DEVICE_ID")]
+    pub device_id: Option<String>,
 }
 
 impl Config {

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 import 'protocol.dart';
 
 enum TransportMode { none, wifi, usb, bluetooth, internet }
@@ -39,6 +40,7 @@ class RootMoteClient extends ChangeNotifier {
   Socket? _tcp;
   RawDatagramSocket? _udp;
   RawDatagramSocket? _discoverySocket;
+  WebSocketChannel? _ws;
   InternetAddress? _udpHost;
   int _udpPort = 9877;
 
@@ -331,6 +333,73 @@ class RootMoteClient extends ChangeNotifier {
     }
   }
 
+  /// Connect over Internet through the user's RootMote Cloud Relay (4G/5G/remote Wi-Fi).
+  Future<bool> connectInternet({
+    required String cloudUrl,
+    required String jwtToken,
+    required String deviceId,
+    required String serverName,
+  }) async {
+    await disconnect();
+    _connecting = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final base = cloudUrl.trim().replaceAll(RegExp(r'/+$'), '');
+      final wsBase = base.startsWith('https://')
+          ? base.replaceFirst('https://', 'wss://')
+          : base.startsWith('http://')
+              ? base.replaceFirst('http://', 'ws://')
+              : base;
+      final uri = Uri.parse('$wsBase/ws/client/$deviceId?token=$jwtToken');
+      final ch = WebSocketChannel.connect(uri);
+      await ch.ready.timeout(const Duration(seconds: 6));
+
+      _ws = ch;
+      _rxBuffer.clear();
+      _helloCompleter = Completer<HelloAck>();
+
+      ch.stream.listen(
+        (data) {
+          if (data is List<int>) {
+            _onStreamData(Uint8List.fromList(data));
+          }
+        },
+        onError: (e) {
+          _error = 'Tunnel Internet interrompu : $e';
+          disconnect();
+        },
+        onDone: () {
+          if (_connected) disconnect();
+        },
+      );
+
+      final hello = ProtocolCodec.wrapFramed(
+        ProtocolCodec.encodeHello(pin: 0, deviceName: _playerName),
+      );
+      ch.sink.add(hello);
+
+      final ack = await _helloCompleter!.future.timeout(
+        const Duration(seconds: 5),
+      );
+
+      _capabilities = ack.capabilities;
+      _mode = TransportMode.internet;
+      _serverName = serverName;
+      _connected = true;
+      _connecting = false;
+      _startPingLoop();
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _error = 'Connexion Internet impossible : vérifiez que le PC est en ligne sur le relais.';
+      _connecting = false;
+      await disconnect();
+      return false;
+    }
+  }
+
   Future<void> disconnect() async {
     _pingTimer?.cancel();
     _pingTimer = null;
@@ -338,6 +407,10 @@ class RootMoteClient extends ChangeNotifier {
       await _tcp?.close();
     } catch (_) {}
     _tcp = null;
+    try {
+      await _ws?.sink.close();
+    } catch (_) {}
+    _ws = null;
     _udp?.close();
     _udp = null;
     if (_mode == TransportMode.bluetooth) {
@@ -397,7 +470,7 @@ class RootMoteClient extends ChangeNotifier {
   void _startPingLoop() {
     _pingTimer?.cancel();
     _pingTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (!_connected || _tcp == null) return;
+      if (!_connected || (_tcp == null && _ws == null)) return;
       final ts = DateTime.now().microsecondsSinceEpoch;
       _sendReliable(ProtocolCodec.encodePing(ts));
     });
@@ -408,6 +481,8 @@ class RootMoteClient extends ChangeNotifier {
     final framed = ProtocolCodec.wrapFramed(payload);
     if (_mode == TransportMode.bluetooth) {
       _btChannel.invokeMethod('send', {'bytes': framed});
+    } else if (_mode == TransportMode.internet) {
+      _ws?.sink.add(framed);
     } else {
       _tcp?.add(framed);
     }

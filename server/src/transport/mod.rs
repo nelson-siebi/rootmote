@@ -1,4 +1,5 @@
 pub mod bluetooth;
+pub mod cloud;
 pub mod lan;
 pub mod usb;
 

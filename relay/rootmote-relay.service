@@ -1,0 +1,19 @@
+[Unit]
+Description=RootMote Cloud Auth & Tunnel Relay (Ultra-Light Rust)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/rootmote-relay
+ExecStart=/opt/rootmote-relay/rootmote-relay --bind 127.0.0.1:8090 --db-path /opt/rootmote-relay/rootmote.db
+Environment=ROOTMOTE_JWT_SECRET=CHANGE_THIS_TO_A_LONG_RANDOM_SECRET
+Restart=always
+RestartSec=3
+
+# Strict resource caps so other projects on your 2 GB RAM VPS are never affected
+MemoryMax=128M
+MemoryHigh=80M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'core/client.dart';
+import 'core/cloud_service.dart';
 import 'core/theme.dart';
+import 'ui/account_screen.dart';
 import 'ui/connect_screen.dart';
-import 'ui/gamepad_screen.dart';
-import 'ui/keyboard_screen.dart';
-import 'ui/touchpad_screen.dart';
+import 'ui/control_hub_screen.dart';
+import 'ui/tools_hub_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,21 +36,23 @@ class RootMoteHome extends StatefulWidget {
 
 class _RootMoteHomeState extends State<RootMoteHome> {
   final RootMoteClient _client = RootMoteClient();
+  final CloudService _cloud = CloudService();
   int _tabIndex = 0;
-
   bool _wasConnected = false;
 
   @override
   void initState() {
     super.initState();
-    _client.addListener(_onClientUpdate);
+    _client.addListener(_onUpdate);
+    _cloud.addListener(_onUpdate);
     _client.startDiscovery();
+    _cloud.init();
   }
 
-  void _onClientUpdate() {
+  void _onUpdate() {
     if (!mounted) return;
     if (_client.isConnected && !_wasConnected) {
-      // Automatically switch to Touchpad when a new connection succeeds
+      // Switch cleanly to Control tab on new connection
       _tabIndex = 1;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -64,9 +67,11 @@ class _RootMoteHomeState extends State<RootMoteHome> {
 
   @override
   void dispose() {
-    _client.removeListener(_onClientUpdate);
+    _client.removeListener(_onUpdate);
+    _cloud.removeListener(_onUpdate);
     _client.disconnect();
     _client.dispose();
+    _cloud.dispose();
     super.dispose();
   }
 
@@ -89,9 +94,9 @@ class _RootMoteHomeState extends State<RootMoteHome> {
   Widget build(BuildContext context) {
     final pages = [
       ConnectScreen(client: _client),
-      TouchpadScreen(client: _client),
-      KeyboardScreen(client: _client),
-      GamepadScreen(client: _client),
+      ControlHubScreen(client: _client),
+      ToolsHubScreen(client: _client),
+      AccountScreen(client: _client, cloud: _cloud),
     ];
 
     return Scaffold(
@@ -173,24 +178,24 @@ class _RootMoteHomeState extends State<RootMoteHome> {
           onDestinationSelected: (i) => setState(() => _tabIndex = i),
           destinations: const [
             NavigationDestination(
-              icon: Icon(Icons.hub_outlined),
-              selectedIcon: Icon(Icons.hub_rounded),
-              label: 'Connexion',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.touch_app_outlined),
-              selectedIcon: Icon(Icons.touch_app_rounded),
-              label: 'Souris',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.keyboard_outlined),
-              selectedIcon: Icon(Icons.keyboard_rounded),
-              label: 'Clavier',
+              icon: Icon(Icons.devices_outlined),
+              selectedIcon: Icon(Icons.devices_rounded),
+              label: 'Appareils',
             ),
             NavigationDestination(
               icon: Icon(Icons.sports_esports_outlined),
               selectedIcon: Icon(Icons.sports_esports_rounded),
-              label: 'Manette',
+              label: 'Contrôle',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.grid_view_outlined),
+              selectedIcon: Icon(Icons.grid_view_rounded),
+              label: 'Outils',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_outline_rounded),
+              selectedIcon: Icon(Icons.person_rounded),
+              label: 'Compte',
             ),
           ],
         ),
