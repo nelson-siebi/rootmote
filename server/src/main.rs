@@ -36,10 +36,12 @@ async fn main() -> Result<()> {
     let engine = InputEngine::new(rumble_tx.clone())?;
     let caps = engine.capabilities();
 
+    let media = rpc::LiveMediaState::default();
     let state = SharedState {
         pin,
         udp_port: cfg.udp_port,
         input: Arc::new(Mutex::new(engine)),
+        media: media.clone(),
         peer_slots: Arc::new(Mutex::new(std::collections::HashMap::new())),
         rumble_tx,
     };
@@ -91,8 +93,9 @@ async fn main() -> Result<()> {
             cloud_enabled: cfg.cloud_url.is_some() && cfg.cloud_token.is_some(),
         };
         let ui_port = cfg.ui_port;
+        let ui_media = media.clone();
         tokio::spawn(async move {
-            web_ui::run_desktop_ui(ui_port, ui_info).await;
+            web_ui::run_desktop_ui(ui_port, ui_info, ui_media).await;
         });
     }
 

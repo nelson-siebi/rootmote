@@ -3,6 +3,7 @@ import '../core/client.dart';
 import '../core/theme.dart';
 import '../core/transfer_manager.dart';
 import 'file_explorer_screen.dart';
+import 'screen_share_screen.dart';
 import 'system_screen.dart';
 import 'transfers_screen.dart';
 
@@ -97,11 +98,9 @@ class ToolsHubScreen extends StatelessWidget {
           icon: Icons.screen_share_rounded,
           title: 'Partage d’écran bidirectionnel',
           subtitle: 'Écran PC sur mobile avec contrôle tactile direct & Mobile → PC',
-          badge: 'Phase 4',
-          onTap: () => _showPhaseInfo(
-            context,
-            'Partage d’écran (Phase 4)',
-            'Affichez l’écran de votre PC sur votre téléphone, déplacez et cliquez directement sur l’image, ou projetez l’écran de votre téléphone sur votre PC.',
+          badge: 'Actif',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => ScreenShareScreen(client: client)),
           ),
         ),
         _ToolTile(

@@ -1,13 +1,23 @@
+use crate::input::InputEngine;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use image::codecs::jpeg::JpegEncoder;
+use image::DynamicImage;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::UNIX_EPOCH;
 use sysinfo::{Disks, System};
+
+#[derive(Clone, Default)]
+pub struct LiveMediaState {
+    pub mobile_screen_jpeg: Arc<RwLock<Vec<u8>>>,
+    pub pending_mobile_events: Arc<Mutex<Vec<Value>>>,
+}
 
 #[derive(Deserialize)]
 struct RpcCommand {
@@ -26,11 +36,25 @@ struct RpcCommand {
     chunk_b64: Option<String>,
     #[serde(default)]
     expected_sha256: Option<String>,
+    #[serde(default)]
+    quality: Option<u8>,
+    #[serde(default)]
+    max_width: Option<u32>,
+    #[serde(default)]
+    nx: Option<f64>,
+    #[serde(default)]
+    ny: Option<f64>,
+    #[serde(default)]
+    jpeg_b64: Option<String>,
 }
 
-/// Executes a Phase 2 RPC command (File Explorer, System Telemetry, Clipboard, Power)
+/// Executes a Phase 2/3/4 RPC command (Files, Transfers, System, Clipboard, Power, Screen)
 /// and returns a JSON response string. Never panics.
-pub fn handle_rpc(raw_json: &str) -> String {
+pub fn handle_rpc(
+    raw_json: &str,
+    input: &Arc<Mutex<InputEngine>>,
+    media: &LiveMediaState,
+) -> String {
     let req: RpcCommand = match serde_json::from_str(raw_json) {
         Ok(r) => r,
         Err(e) => return json!({ "ok": false, "error": format!("Requête invalide: {e}") }).to_string(),
@@ -62,6 +86,21 @@ pub fn handle_rpc(raw_json: &str) -> String {
         "transfer.finish_upload" => finish_file_upload(
             req.path.as_deref().unwrap_or(""),
             req.expected_sha256.as_deref(),
+        ),
+        // Phase 4: Bidirectional Screen Sharing & Direct Touch Mouse Control
+        "screen.capture" => capture_pc_screen(
+            req.quality.unwrap_or(55),
+            req.max_width.unwrap_or(800),
+        ),
+        "screen.touch_abs" => handle_screen_touch(
+            input,
+            req.nx.unwrap_or(0.5),
+            req.ny.unwrap_or(0.5),
+            req.action.as_deref().unwrap_or("move"),
+        ),
+        "screen.push_mobile_frame" => push_mobile_frame(
+            media,
+            req.jpeg_b64.as_deref().unwrap_or(""),
         ),
         other => Err(format!("Commande inconnue: {other}")),
     };
@@ -456,4 +495,92 @@ fn finish_file_upload(dest_path: &str, expected_sha256: Option<&str>) -> Result<
     std::fs::rename(&part, final_path)
         .map_err(|e| format!("Finalisation fichier impossible: {e}"))?;
     Ok(json!({ "path": dest_path, "sha256": actual_sha, "verified": true }))
+}
+
+// --- Phase 4: Bidirectional Screen Sharing & Direct Touch Control ---
+
+fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
+    let monitors = xcap::Monitor::all().map_err(|e| format!("Capture écran impossible: {e}"))?;
+    let monitor = monitors
+        .into_iter()
+        .find(|m| m.is_primary())
+        .or_else(|| xcap::Monitor::all().ok().and_then(|mut v| v.pop()))
+        .ok_or_else(|| "Aucun écran détecté".to_string())?;
+
+    let rgba = monitor
+        .capture_image()
+        .map_err(|e| format!("Échec capture moniteur: {e}"))?;
+    let orig_w = rgba.width();
+    let orig_h = rgba.height();
+
+    let dyn_img = DynamicImage::ImageRgba8(rgba);
+    let target_w = max_width.clamp(360, 1280);
+    let resized = if orig_w > target_w {
+        let ratio = target_w as f32 / orig_w as f32;
+        let target_h = ((orig_h as f32) * ratio).round().max(1.0) as u32;
+        dyn_img.resize_exact(target_w, target_h, image::imageops::FilterType::Triangle)
+    } else {
+        dyn_img
+    };
+
+    let rgb = resized.to_rgb8();
+    let mut q = quality.clamp(25, 85);
+    let mut jpeg_bytes = Vec::new();
+
+    // Auto-adapt JPEG quality so frame always fits cleanly inside u16 framed transport
+    loop {
+        jpeg_bytes.clear();
+        let mut cursor = Cursor::new(&mut jpeg_bytes);
+        let mut enc = JpegEncoder::new_with_quality(&mut cursor, q);
+        enc.encode_image(&rgb)
+            .map_err(|e| format!("Encodage JPEG erreur: {e}"))?;
+        if jpeg_bytes.len() <= 45_000 || q <= 25 {
+            break;
+        }
+        q = q.saturating_sub(15).max(25);
+    }
+
+    Ok(json!({
+        "width": orig_w,
+        "height": orig_h,
+        "stream_w": rgb.width(),
+        "stream_h": rgb.height(),
+        "jpeg_b64": B64.encode(&jpeg_bytes),
+    }))
+}
+
+fn handle_screen_touch(
+    input: &Arc<Mutex<InputEngine>>,
+    nx: f64,
+    ny: f64,
+    action: &str,
+) -> Result<Value, String> {
+    let mut eng = input.lock().map_err(|_| "InputEngine verrouillé".to_string())?;
+    match action {
+        "left" => eng.mouse_click_at(nx, ny, false),
+        "right" => eng.mouse_click_at(nx, ny, true),
+        "double" => {
+            eng.mouse_click_at(nx, ny, false);
+            eng.mouse_click_at(nx, ny, false);
+        }
+        _ => eng.mouse_move_abs(nx, ny),
+    }
+    Ok(json!({ "ok": true }))
+}
+
+fn push_mobile_frame(media: &LiveMediaState, jpeg_b64: &str) -> Result<Value, String> {
+    if !jpeg_b64.is_empty() {
+        let bytes = B64
+            .decode(jpeg_b64)
+            .map_err(|e| format!("Frame mobile invalide: {e}"))?;
+        if let Ok(mut guard) = media.mobile_screen_jpeg.write() {
+            *guard = bytes;
+        }
+    }
+    let events: Vec<Value> = if let Ok(mut q) = media.pending_mobile_events.lock() {
+        std::mem::take(&mut *q)
+    } else {
+        Vec::new()
+    };
+    Ok(json!({ "events": events }))
 }

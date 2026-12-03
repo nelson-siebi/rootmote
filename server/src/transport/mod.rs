@@ -5,6 +5,7 @@ pub mod usb;
 
 use crate::input::InputEngine;
 use crate::protocol::{Message, RumbleEvent};
+use crate::rpc::LiveMediaState;
 use anyhow::Result;
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -19,6 +20,7 @@ pub struct SharedState {
     pub pin: u32,
     pub udp_port: u16,
     pub input: Arc<Mutex<InputEngine>>,
+    pub media: LiveMediaState,
     pub peer_slots: Arc<Mutex<HashMap<IpAddr, u8>>>,
     pub rumble_tx: broadcast::Sender<RumbleEvent>,
 }
@@ -113,9 +115,13 @@ where
                                 if !authenticated {
                                     continue;
                                 }
-                                let res_json = tokio::task::spawn_blocking(move || crate::rpc::handle_rpc(&json))
-                                    .await
-                                    .unwrap_or_else(|_| r#"{"ok":false,"error":"RPC task failed"}"#.to_string());
+                                let inp = state.input.clone();
+                                let med = state.media.clone();
+                                let res_json = tokio::task::spawn_blocking(move || {
+                                    crate::rpc::handle_rpc(&json, &inp, &med)
+                                })
+                                .await
+                                .unwrap_or_else(|_| r#"{"ok":false,"error":"RPC task failed"}"#.to_string());
                                 let resp = Message::RpcRes { req_id, json: res_json }.encode_framed();
                                 if stream.write_all(&resp).await.is_err() {
                                     break;

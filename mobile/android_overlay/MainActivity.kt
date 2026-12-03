@@ -12,8 +12,18 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.provider.Settings
+import java.io.ByteArrayOutputStream
 import java.io.File
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -39,6 +49,15 @@ class MainActivity : FlutterActivity() {
     private var pendingCamResult: MethodChannel.Result? = null
     private var pendingPickResult: MethodChannel.Result? = null
     private val pickRequestCode = 4044
+    private var pendingScreenResult: MethodChannel.Result? = null
+    private val screenRequestCode = 4045
+
+    private var screenChannel: MethodChannel? = null
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var screenThread: HandlerThread? = null
+    private var lastFrameMs: Long = 0L
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -134,6 +153,32 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+
+        screenChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.rootmote/screen")
+        screenChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    if (pendingScreenResult != null) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    pendingScreenResult = result
+                    try {
+                        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(mpm.createScreenCaptureIntent(), screenRequestCode)
+                    } catch (_: Exception) {
+                        pendingScreenResult = null
+                        result.success(false)
+                    }
+                }
+                "stop" -> {
+                    stopScreenCapture()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, hapticChannelName)
             .setMethodCallHandler { call, result ->
@@ -269,6 +314,17 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == screenRequestCode) {
+            val res = pendingScreenResult
+            pendingScreenResult = null
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                res?.success(false)
+                return
+            }
+            startScreenCapture(resultCode, data)
+            res?.success(true)
+            return
+        }
         if (requestCode != pickRequestCode) return
         val res = pendingPickResult
         pendingPickResult = null
@@ -303,7 +359,89 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun startScreenCapture(resultCode: Int, data: Intent) {
+        stopScreenCapture()
+        val svc = Intent(this, ScreenCaptureService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(svc)
+        } else {
+            startService(svc)
+        }
+
+        val metrics = resources.displayMetrics
+        val w = (metrics.widthPixels / 2).coerceIn(360, 720)
+        val h = (metrics.heightPixels / 2).coerceIn(640, 1280)
+        val dpi = metrics.densityDpi
+
+        val ht = HandlerThread("RootMoteScreen").apply { start() }
+        screenThread = ht
+        val handler = Handler(ht.looper)
+
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val proj = mpm.getMediaProjection(resultCode, data)
+        mediaProjection = proj
+
+        val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+        imageReader = reader
+        reader.setOnImageAvailableListener({ r ->
+            val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+            try {
+                val now = System.currentTimeMillis()
+                if (now - lastFrameMs < 130) return@setOnImageAvailableListener
+                lastFrameMs = now
+
+                val plane = img.planes[0]
+                val rowStride = plane.rowStride
+                val pixelStride = plane.pixelStride
+                val rowPadding = rowStride - pixelStride * w
+                val bmp = Bitmap.createBitmap(
+                    w + rowPadding / pixelStride,
+                    h,
+                    Bitmap.Config.ARGB_8888
+                )
+                bmp.copyPixelsFromBuffer(plane.buffer)
+                val cropped = Bitmap.createBitmap(bmp, 0, 0, w, h)
+                bmp.recycle()
+
+                val out = ByteArrayOutputStream()
+                cropped.compress(Bitmap.CompressFormat.JPEG, 55, out)
+                cropped.recycle()
+                val bytes = out.toByteArray()
+                runOnUiThread {
+                    screenChannel?.invokeMethod("onFrame", bytes)
+                }
+            } catch (_: Exception) {
+            } finally {
+                img.close()
+            }
+        }, handler)
+
+        virtualDisplay = proj.createVirtualDisplay(
+            "RootMoteMirror",
+            w,
+            h,
+            dpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            reader.surface,
+            null,
+            handler
+        )
+    }
+
+    private fun stopScreenCapture() {
+        try { virtualDisplay?.release() } catch (_: Exception) {}
+        try { imageReader?.close() } catch (_: Exception) {}
+        try { mediaProjection?.stop() } catch (_: Exception) {}
+        try { screenThread?.quitSafely() } catch (_: Exception) {}
+        virtualDisplay = null
+        imageReader = null
+        mediaProjection = null
+        screenThread = null
+        try { stopService(Intent(this, ScreenCaptureService::class.java)) } catch (_: Exception) {}
+    }
+
     override fun onDestroy() {
+        stopScreenCapture()
         disconnectBt()
         super.onDestroy()
     }

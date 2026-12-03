@@ -1,0 +1,497 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../core/client.dart';
+import '../core/theme.dart';
+
+enum _ShareDirection { pcToMobile, mobileToPc }
+
+class ScreenShareScreen extends StatefulWidget {
+  final RootMoteClient client;
+  const ScreenShareScreen({super.key, required this.client});
+
+  @override
+  State<ScreenShareScreen> createState() => _ScreenShareScreenState();
+}
+
+class _ScreenShareScreenState extends State<ScreenShareScreen> {
+  static const _screenChannel = MethodChannel('com.rootmote/screen');
+
+  _ShareDirection _dir = _ShareDirection.pcToMobile;
+
+  // PC -> Mobile state
+  Uint8List? _pcFrame;
+  bool _streamingPc = false;
+  bool _fetchingFrame = false;
+  int _quality = 55;
+  int _maxWidth = 800;
+  int _targetFps = 10;
+  bool _directTouchMode = true;
+  bool _landscape = false;
+  String? _pcError;
+  Timer? _pcTimer;
+
+  // Mobile -> PC state
+  bool _sharingMobile = false;
+  bool _sendingMobileFrame = false;
+  int _mobileFramesSent = 0;
+  String _lastPcAction = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _screenChannel.setMethodCallHandler(_handleScreenMethod);
+    _startPcStream();
+  }
+
+  @override
+  void dispose() {
+    _pcTimer?.cancel();
+    _stopMobileShare();
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    super.dispose();
+  }
+
+  Future<dynamic> _handleScreenMethod(MethodCall call) async {
+    if (call.method == 'onFrame' && _sharingMobile && !_sendingMobileFrame) {
+      final bytes = call.arguments as Uint8List?;
+      if (bytes == null || bytes.isEmpty) return;
+      _sendingMobileFrame = true;
+      try {
+        final res = await widget.client.callRpc(
+          {
+            'cmd': 'screen.push_mobile_frame',
+            'jpeg_b64': base64Encode(bytes),
+          },
+          timeout: const Duration(seconds: 4),
+        );
+        if (mounted && res['ok'] == true) {
+          final events = ((res['data'] as Map<String, dynamic>)['events'] as List<dynamic>?) ?? [];
+          setState(() {
+            _mobileFramesSent++;
+            if (events.isNotEmpty) {
+              final ev = events.last as Map<String, dynamic>;
+              _lastPcAction = 'Action PC : ${ev['kind']} (${ev['nx']}, ${ev['ny']})';
+            }
+          });
+        }
+      } finally {
+        _sendingMobileFrame = false;
+      }
+    }
+  }
+
+  void _startPcStream() {
+    _pcTimer?.cancel();
+    _streamingPc = true;
+    final intervalMs = (1000 / _targetFps).round().clamp(50, 500);
+    _pcTimer = Timer.periodic(Duration(milliseconds: intervalMs), (_) {
+      if (_dir == _ShareDirection.pcToMobile && _streamingPc && !_fetchingFrame) {
+        _fetchPcFrame();
+      }
+    });
+  }
+
+  void _stopPcStream() {
+    _streamingPc = false;
+    _pcTimer?.cancel();
+    _pcTimer = null;
+  }
+
+  Future<void> _fetchPcFrame() async {
+    if (!widget.client.isConnected) return;
+    _fetchingFrame = true;
+    try {
+      final res = await widget.client.callRpc(
+        {
+          'cmd': 'screen.capture',
+          'quality': _quality,
+          'max_width': _maxWidth,
+        },
+        timeout: const Duration(seconds: 5),
+      );
+      if (!mounted) return;
+      if (res['ok'] == true) {
+        final b64 = ((res['data'] as Map<String, dynamic>)['jpeg_b64'] ?? '').toString();
+        if (b64.isNotEmpty) {
+          setState(() {
+            _pcFrame = base64Decode(b64);
+            _pcError = null;
+          });
+        }
+      } else {
+        setState(() => _pcError = (res['error'] ?? 'Capture indisponible').toString());
+      }
+    } finally {
+      _fetchingFrame = false;
+    }
+  }
+
+  Future<void> _startMobileShare() async {
+    final ok = await _screenChannel.invokeMethod<bool>('start');
+    if (ok == true && mounted) {
+      setState(() {
+        _sharingMobile = true;
+        _mobileFramesSent = 0;
+      });
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Autorisation de capture d’écran refusée.')),
+      );
+    }
+  }
+
+  Future<void> _stopMobileShare() async {
+    if (!_sharingMobile) return;
+    _sharingMobile = false;
+    try {
+      await _screenChannel.invokeMethod('stop');
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  void _toggleOrientation() {
+    setState(() => _landscape = !_landscape);
+    if (_landscape) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else {
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    }
+  }
+
+  void _sendTouch(Offset localPos, Size boxSize, String action) {
+    if (boxSize.width <= 0 || boxSize.height <= 0) return;
+    final nx = (localPos.dx / boxSize.width).clamp(0.0, 1.0);
+    final ny = (localPos.dy / boxSize.height).clamp(0.0, 1.0);
+    widget.client.callRpc({
+      'cmd': 'screen.touch_abs',
+      'nx': nx,
+      'ny': ny,
+      'action': action,
+    });
+  }
+
+  void _openSettingsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: RootMoteTokens.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Qualité & Fluidité du flux PC',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  const Expanded(child: Text('Qualité JPEG')),
+                  Text('$_quality %', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                ],
+              ),
+              Slider(
+                value: _quality.toDouble(),
+                min: 25,
+                max: 85,
+                divisions: 6,
+                onChanged: (v) {
+                  setModal(() => _quality = v.round());
+                  setState(() {});
+                },
+              ),
+              Row(
+                children: [
+                  const Expanded(child: Text('Images par seconde (FPS)')),
+                  Text('$_targetFps FPS', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                ],
+              ),
+              Slider(
+                value: _targetFps.toDouble(),
+                min: 4,
+                max: 20,
+                divisions: 8,
+                onChanged: (v) {
+                  setModal(() => _targetFps = v.round());
+                  if (_streamingPc) _startPcStream();
+                },
+              ),
+              Row(
+                children: [
+                  const Expanded(child: Text('Résolution max')),
+                  Text('${_maxWidth}px', style: RootMoteTokens.tabular.copyWith(color: RootMoteTokens.signal)),
+                ],
+              ),
+              Slider(
+                value: _maxWidth.toDouble(),
+                min: 480,
+                max: 1120,
+                divisions: 4,
+                onChanged: (v) {
+                  setModal(() => _maxWidth = v.round());
+                  setState(() {});
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Partage d’écran'),
+        actions: [
+          if (_dir == _ShareDirection.pcToMobile) ...[
+            IconButton(
+              tooltip: _directTouchMode ? 'Mode Zoom' : 'Mode Contrôle Tactile',
+              icon: Icon(
+                _directTouchMode ? Icons.touch_app_rounded : Icons.zoom_in_rounded,
+                color: _directTouchMode ? RootMoteTokens.signal : RootMoteTokens.textSecondary,
+              ),
+              onPressed: () => setState(() => _directTouchMode = !_directTouchMode),
+            ),
+            IconButton(
+              tooltip: _landscape ? 'Portrait' : 'Paysage',
+              icon: Icon(
+                _landscape ? Icons.stay_current_portrait_rounded : Icons.stay_current_landscape_rounded,
+              ),
+              onPressed: _toggleOrientation,
+            ),
+            IconButton(
+              tooltip: 'Qualité & FPS',
+              icon: const Icon(Icons.tune_rounded),
+              onPressed: _openSettingsSheet,
+            ),
+          ],
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+            child: SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<_ShareDirection>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: _ShareDirection.pcToMobile,
+                    icon: Icon(Icons.desktop_windows_rounded, size: 17),
+                    label: Text('PC → Mobile'),
+                  ),
+                  ButtonSegment(
+                    value: _ShareDirection.mobileToPc,
+                    icon: Icon(Icons.smartphone_rounded, size: 17),
+                    label: Text('Mobile → PC'),
+                  ),
+                ],
+                selected: {_dir},
+                onSelectionChanged: (s) {
+                  setState(() => _dir = s.first);
+                  if (_dir == _ShareDirection.pcToMobile) {
+                    _startPcStream();
+                  } else {
+                    _stopPcStream();
+                  }
+                },
+              ),
+            ),
+          ),
+          Expanded(
+            child: _dir == _ShareDirection.pcToMobile
+                ? _buildPcToMobileView()
+                : _buildMobileToPcView(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPcToMobileView() {
+    if (_pcError != null && _pcFrame == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(_pcError!, textAlign: TextAlign.center, style: const TextStyle(color: RootMoteTokens.danger)),
+        ),
+      );
+    }
+    if (_pcFrame == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return Column(
+      children: [
+        Expanded(
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: Colors.black,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: RootMoteTokens.border),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Center(
+              child: _directTouchMode
+                  ? LayoutBuilder(
+                      builder: (ctx, box) => GestureDetector(
+                        onTapDown: (d) => _sendTouch(d.localPosition, box.biggest, 'left'),
+                        onDoubleTapDown: (d) => _sendTouch(d.localPosition, box.biggest, 'double'),
+                        onLongPressStart: (d) {
+                          HapticFeedback.mediumImpact();
+                          _sendTouch(d.localPosition, box.biggest, 'right');
+                        },
+                        onPanUpdate: (d) {
+                          // Smooth relative cursor move + absolute sync
+                          widget.client.sendMouseMove(
+                            (d.delta.dx * 1.6).round(),
+                            (d.delta.dy * 1.6).round(),
+                          );
+                        },
+                        child: Image.memory(
+                          _pcFrame!,
+                          gaplessPlayback: true,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    )
+                  : InteractiveViewer(
+                      minScale: 1.0,
+                      maxScale: 4.0,
+                      child: Image.memory(
+                        _pcFrame!,
+                        gaplessPlayback: true,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _directTouchMode
+                      ? 'Tap : Clic gauche · Double-tap : Ouvrir · Appui long : Clic droit'
+                      : 'Pincez pour zoomer sur l’écran du PC',
+                  style: const TextStyle(fontSize: 11, color: RootMoteTokens.textSecondary),
+                ),
+              ),
+              IconButton(
+                tooltip: _streamingPc ? 'Pause' : 'Reprendre',
+                icon: Icon(_streamingPc ? Icons.pause_circle_rounded : Icons.play_circle_rounded),
+                onPressed: () {
+                  setState(() {
+                    if (_streamingPc) {
+                      _stopPcStream();
+                    } else {
+                      _startPcStream();
+                    }
+                  });
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMobileToPcView() {
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: RootMoteTokens.surface,
+            borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+            border: Border.all(
+              color: _sharingMobile
+                  ? RootMoteTokens.signal.withValues(alpha: 0.6)
+                  : RootMoteTokens.border,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    _sharingMobile ? Icons.cast_connected_rounded : Icons.cast_rounded,
+                    color: RootMoteTokens.signal,
+                    size: 28,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Diffuser mon téléphone sur le PC',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          _sharingMobile
+                              ? 'Diffusion active ($_mobileFramesSent images envoyées)'
+                              : 'Affichez tout votre écran Android sur votre PC.',
+                          style: const TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: RootMoteTokens.bg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: RootMoteTokens.border),
+                ),
+                child: const Text(
+                  'Ouvrez sur le PC : http://127.0.0.1:9879/mirror',
+                  style: TextStyle(fontSize: 12.5, color: RootMoteTokens.signal, fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (_lastPcAction.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _lastPcAction,
+                  style: const TextStyle(fontSize: 12, color: RootMoteTokens.amber),
+                ),
+              ],
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _sharingMobile ? _stopMobileShare : _startMobileShare,
+                  icon: Icon(_sharingMobile ? Icons.stop_rounded : Icons.play_arrow_rounded),
+                  label: Text(_sharingMobile ? 'Arrêter le partage' : 'Démarrer le partage écran'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

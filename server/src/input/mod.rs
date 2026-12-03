@@ -108,6 +108,22 @@ impl InputEngine {
         });
     }
 
+    pub fn mouse_move_abs(&mut self, norm_x: f64, norm_y: f64) {
+        self.mouse_kb.mouse_move_abs(norm_x, norm_y);
+    }
+
+    pub fn mouse_click_at(&mut self, norm_x: f64, norm_y: f64, right: bool) {
+        use crate::protocol::MouseButton;
+        self.mouse_kb.mouse_move_abs(norm_x, norm_y);
+        let btn = if right {
+            MouseButton::Right
+        } else {
+            MouseButton::Left
+        };
+        self.mouse_kb.mouse_button(btn.clone(), true);
+        self.mouse_kb.mouse_button(btn, false);
+    }
+
     pub fn handle_message(&mut self, player_slot: u8, msg: Message) {
         match msg {
             Message::MouseMove { dx, dy } => {

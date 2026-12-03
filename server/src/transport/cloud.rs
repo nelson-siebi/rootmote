@@ -81,9 +81,13 @@ pub async fn run_cloud_tunnel(
                                             let _ = ws_tx.send(WsMsg::Binary(pong.to_vec())).await;
                                         }
                                         Ok(Message::RpcReq { req_id, json }) => {
-                                            let res_json = tokio::task::spawn_blocking(move || crate::rpc::handle_rpc(&json))
-                                                .await
-                                                .unwrap_or_else(|_| r#"{"ok":false,"error":"RPC task failed"}"#.to_string());
+                                            let inp = state.input.clone();
+                                            let med = state.media.clone();
+                                            let res_json = tokio::task::spawn_blocking(move || {
+                                                crate::rpc::handle_rpc(&json, &inp, &med)
+                                            })
+                                            .await
+                                            .unwrap_or_else(|_| r#"{"ok":false,"error":"RPC task failed"}"#.to_string());
                                             let resp = Message::RpcRes { req_id, json: res_json }.encode_framed();
                                             let _ = ws_tx.send(WsMsg::Binary(resp.to_vec())).await;
                                         }

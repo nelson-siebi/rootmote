@@ -1,5 +1,7 @@
+use crate::rpc::LiveMediaState;
 use qrcode::render::svg;
 use qrcode::QrCode;
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tracing::info;
@@ -17,7 +19,7 @@ pub struct DashboardInfo {
 
 /// Ultra-lightweight local HTTP server (0% idle CPU, zero extra dependencies)
 /// serving the RootMote PC Desktop Dashboard on http://127.0.0.1:9879.
-pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo) {
+pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo, media: LiveMediaState) {
     let listener = match TcpListener::bind(("127.0.0.1", port)).await {
         Ok(l) => l,
         Err(_) => return,
@@ -84,6 +86,7 @@ pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo) {
         <div class="kv"><span class="k">Bluetooth RFCOMM</span><span class="v" style="color:var(--sig)">Actif</span></div>
         <div class="kv"><span class="k">Relais Internet Cloud</span><span class="v">{cloud_status}</span></div>
         <div class="kv"><span class="k">Manettes (J1–J4)</span><span class="v">{gp_status}</span></div>
+        <div class="kv"><span class="k">Écran Mobile (Miroir)</span><span class="v"><a href="/mirror" style="color:var(--sig)">Ouvrir le miroir live →</a></span></div>
         <p class="hint">Vous pouvez fermer cette fenêtre : RootMote continue de tourner silencieusement en arrière-plan sans consommer de CPU.</p>
       </div>
     </div>
@@ -108,18 +111,105 @@ pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo) {
         }
     );
 
+    let mirror_html = r##"<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"/><title>RootMote — Écran Mobile en Direct</title>
+<style>
+  body{margin:0;background:#0c0e12;color:#f2f5fa;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:18px;gap:12px}
+  .bar{display:flex;gap:10px;align-items:center}
+  a,button{background:#141820;color:#f2f5fa;border:1px solid #283142;padding:7px 14px;border-radius:8px;cursor:pointer;text-decoration:none;font-size:13px}
+  button:hover,a:hover{border-color:#00e599;color:#00e599}
+  img{max-height:82vh;max-width:95vw;border-radius:16px;border:1px solid #283142;background:#000}
+</style></head>
+<body>
+  <div class="bar">
+    <a href="/">← Tableau de bord PC</a>
+    <button onclick="sendEv('back')">Retour</button>
+    <button onclick="sendEv('home')">Accueil</button>
+    <span id="st" style="font-size:12px;color:#94a3b8">En attente du partage mobile...</span>
+  </div>
+  <img id="scr" alt="Écran Mobile" />
+<script>
+  const img = document.getElementById('scr');
+  const st = document.getElementById('st');
+  async function tick(){
+    try{
+      const r = await fetch('/api/mobile_frame.jpg?t=' + Date.now());
+      if(r.ok){
+        const blob = await r.blob();
+        if(blob.size > 0){
+          const url = URL.createObjectURL(blob);
+          const old = img.src;
+          img.src = url;
+          if(old && old.startsWith('blob:')) URL.revokeObjectURL(old);
+          st.textContent = 'Direct actif';
+        }
+      }
+    }catch{}
+    setTimeout(tick, 110);
+  }
+  async function sendEv(kind, nx=0.5, ny=0.5){
+    await fetch('/api/mobile_event?kind=' + kind + '&nx=' + nx + '&ny=' + ny);
+  }
+  img.addEventListener('click', (e)=>{
+    const rect = img.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = (e.clientY - rect.top) / rect.height;
+    sendEv('tap', nx.toFixed(4), ny.toFixed(4));
+  });
+  tick();
+</script></body></html>"##.to_string();
+
     loop {
         if let Ok((mut stream, _)) = listener.accept().await {
             let body = html.clone();
+            let m_html = mirror_html.clone();
+            let med = media.clone();
             tokio::spawn(async move {
-                let mut req_buf = [0u8; 512];
-                let _ = stream.read(&mut req_buf).await;
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = stream.write_all(resp.as_bytes()).await;
+                let mut req_buf = [0u8; 1024];
+                let n = stream.read(&mut req_buf).await.unwrap_or(0);
+                let req_str = String::from_utf8_lossy(&req_buf[..n]);
+                let first_line = req_str.lines().next().unwrap_or("");
+                let path = first_line.split_whitespace().nth(1).unwrap_or("/");
+
+                if path.starts_with("/api/mobile_frame.jpg") {
+                    let bytes = med.mobile_screen_jpeg.read().map(|g| g.clone()).unwrap_or_default();
+                    if bytes.is_empty() {
+                        let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").await;
+                    } else {
+                        let hdr = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                            bytes.len()
+                        );
+                        let _ = stream.write_all(hdr.as_bytes()).await;
+                        let _ = stream.write_all(&bytes).await;
+                    }
+                } else if path.starts_with("/api/mobile_event") {
+                    let query = path.split('?').nth(1).unwrap_or("");
+                    let mut kind = "tap";
+                    let mut nx = 0.5f64;
+                    let mut ny = 0.5f64;
+                    for kv in query.split('&') {
+                        let mut p = kv.splitn(2, '=');
+                        match (p.next(), p.next()) {
+                            (Some("kind"), Some(v)) => kind = v,
+                            (Some("nx"), Some(v)) => nx = v.parse().unwrap_or(0.5),
+                            (Some("ny"), Some(v)) => ny = v.parse().unwrap_or(0.5),
+                            _ => {}
+                        }
+                    }
+                    if let Ok(mut q) = med.pending_mobile_events.lock() {
+                        q.push(json!({ "kind": kind, "nx": nx, "ny": ny }));
+                    }
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                } else {
+                    let page = if path.starts_with("/mirror") { &m_html } else { &body };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        page.len(),
+                        page
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                }
             });
         }
     }

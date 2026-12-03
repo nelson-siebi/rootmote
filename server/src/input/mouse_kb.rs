@@ -6,9 +6,10 @@ mod platform {
     use std::mem::size_of;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-        KEYEVENTF_UNICODE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-        MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
-        MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT,
+        KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN,
+        MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
+        MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL,
+        MOUSEINPUT,
     };
 
     pub struct OsMouseKb;
@@ -16,6 +17,27 @@ mod platform {
     impl OsMouseKb {
         pub fn new() -> anyhow::Result<Self> {
             Ok(Self)
+        }
+
+        pub fn mouse_move_abs(&mut self, norm_x: f64, norm_y: f64) {
+            let dx = (norm_x.clamp(0.0, 1.0) * 65535.0).round() as i32;
+            let dy = (norm_y.clamp(0.0, 1.0) * 65535.0).round() as i32;
+            let input = INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dx,
+                        dy,
+                        mouseData: 0,
+                        dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            };
+            unsafe {
+                SendInput(1, &input, size_of::<INPUT>() as i32);
+            }
         }
 
         pub fn mouse_move(&mut self, dx: i32, dy: i32) {
@@ -216,6 +238,10 @@ mod platform {
                 InputEvent::new(EventType::RELATIVE, RelativeAxisType::REL_Y.0, dy),
             ];
             let _ = self.device.emit(&events);
+        }
+
+        pub fn mouse_move_abs(&mut self, _norm_x: f64, _norm_y: f64) {
+            // On Linux Wayland/X11, relative motion is handled by the mobile trackpad delta.
         }
 
         pub fn mouse_button(&mut self, button: MouseButton, pressed: bool) {
