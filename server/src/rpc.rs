@@ -1,5 +1,9 @@
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
@@ -14,6 +18,14 @@ struct RpcCommand {
     text: Option<String>,
     #[serde(default)]
     action: Option<String>,
+    #[serde(default)]
+    offset: Option<u64>,
+    #[serde(default)]
+    size: Option<u64>,
+    #[serde(default)]
+    chunk_b64: Option<String>,
+    #[serde(default)]
+    expected_sha256: Option<String>,
 }
 
 /// Executes a Phase 2 RPC command (File Explorer, System Telemetry, Clipboard, Power)
@@ -34,6 +46,23 @@ pub fn handle_rpc(raw_json: &str) -> String {
         "fs.stat" => stat_path(req.path.as_deref().unwrap_or("")),
         "fs.mkdir" => make_dir(req.path.as_deref().unwrap_or("")),
         "fs.delete" => delete_path(req.path.as_deref().unwrap_or("")),
+        // Phase 3: Resumable Chunked File Transfer with SHA-256 verification
+        "transfer.read_chunk" => read_file_chunk(
+            req.path.as_deref().unwrap_or(""),
+            req.offset.unwrap_or(0),
+            req.size.unwrap_or(32_768),
+        ),
+        "transfer.file_sha256" => compute_file_sha256(req.path.as_deref().unwrap_or("")),
+        "transfer.upload_status" => upload_part_status(req.path.as_deref().unwrap_or("")),
+        "transfer.write_chunk" => write_file_chunk(
+            req.path.as_deref().unwrap_or(""),
+            req.offset.unwrap_or(0),
+            req.chunk_b64.as_deref().unwrap_or(""),
+        ),
+        "transfer.finish_upload" => finish_file_upload(
+            req.path.as_deref().unwrap_or(""),
+            req.expected_sha256.as_deref(),
+        ),
         other => Err(format!("Commande inconnue: {other}")),
     };
 
@@ -319,4 +348,112 @@ fn delete_path(path_str: &str) -> Result<Value, String> {
     };
     res.map(|_| json!({ "deleted": path_str }))
         .map_err(|e| format!("Suppression impossible: {e}"))
+}
+
+// --- Phase 3: Resumable Chunked Transfer Engine ---
+
+fn part_path_for(dest: &str) -> PathBuf {
+    PathBuf::from(format!("{dest}.rootmote.part"))
+}
+
+fn read_file_chunk(path_str: &str, offset: u64, req_size: u64) -> Result<Value, String> {
+    let chunk_size = req_size.clamp(4_096, 36_864) as usize;
+    let mut f = File::open(path_str).map_err(|e| format!("Ouverture impossible: {e}"))?;
+    let total_size = f
+        .metadata()
+        .map_err(|e| format!("Metadata erreur: {e}"))?
+        .len();
+    if offset >= total_size {
+        return Ok(json!({
+            "offset": offset,
+            "total_size": total_size,
+            "eof": true,
+            "chunk_b64": "",
+        }));
+    }
+    f.seek(SeekFrom::Start(offset))
+        .map_err(|e| format!("Seek erreur: {e}"))?;
+    let mut buf = vec![0u8; chunk_size];
+    let n = f.read(&mut buf).map_err(|e| format!("Lecture erreur: {e}"))?;
+    buf.truncate(n);
+    let next_offset = offset + n as u64;
+    Ok(json!({
+        "offset": offset,
+        "next_offset": next_offset,
+        "total_size": total_size,
+        "eof": next_offset >= total_size,
+        "chunk_b64": B64.encode(&buf),
+    }))
+}
+
+fn compute_file_sha256(path_str: &str) -> Result<Value, String> {
+    let hex = sha256_of_path(Path::new(path_str))?;
+    let size = std::fs::metadata(path_str).map(|m| m.len()).unwrap_or(0);
+    Ok(json!({ "sha256": hex, "size": size }))
+}
+
+fn sha256_of_path(path: &Path) -> Result<String, String> {
+    let mut f = File::open(path).map_err(|e| format!("Lecture SHA-256 impossible: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 65_536];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| format!("Erreur lecture: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn upload_part_status(dest_path: &str) -> Result<Value, String> {
+    let part = part_path_for(dest_path);
+    let existing = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    Ok(json!({ "offset": existing }))
+}
+
+fn write_file_chunk(dest_path: &str, offset: u64, chunk_b64: &str) -> Result<Value, String> {
+    let bytes = B64
+        .decode(chunk_b64)
+        .map_err(|e| format!("Chunk base64 invalide: {e}"))?;
+    let part = part_path_for(dest_path);
+    if let Some(parent) = part.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut f = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open(&part)
+        .map_err(|e| format!("Écriture .part impossible: {e}"))?;
+    f.seek(SeekFrom::Start(offset))
+        .map_err(|e| format!("Seek écriture impossible: {e}"))?;
+    f.write_all(&bytes)
+        .map_err(|e| format!("Erreur écriture chunk: {e}"))?;
+    let written = offset + bytes.len() as u64;
+    Ok(json!({ "written_offset": written }))
+}
+
+fn finish_file_upload(dest_path: &str, expected_sha256: Option<&str>) -> Result<Value, String> {
+    let part = part_path_for(dest_path);
+    if !part.exists() {
+        return Err("Fichier temporaire .part introuvable".into());
+    }
+    let actual_sha = sha256_of_path(&part)?;
+    if let Some(expected) = expected_sha256 {
+        if !expected.is_empty() && !actual_sha.eq_ignore_ascii_case(expected) {
+            return Err(format!(
+                "Intégrité SHA-256 invalide (attendu {}, reçu {})",
+                &expected[..expected.len().min(12)],
+                &actual_sha[..12]
+            ));
+        }
+    }
+    let final_path = Path::new(dest_path);
+    if final_path.exists() {
+        let _ = std::fs::remove_file(final_path);
+    }
+    std::fs::rename(&part, final_path)
+        .map_err(|e| format!("Finalisation fichier impossible: {e}"))?;
+    Ok(json!({ "path": dest_path, "sha256": actual_sha, "verified": true }))
 }

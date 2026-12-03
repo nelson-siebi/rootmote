@@ -1,13 +1,20 @@
 import 'package:flutter/material.dart';
 import '../core/client.dart';
 import '../core/theme.dart';
+import '../core/transfer_manager.dart';
 import 'file_explorer_screen.dart';
 import 'system_screen.dart';
+import 'transfers_screen.dart';
 
 /// Hub Outils V2 : chaque fonctionnalité avancée ouvrira sa propre page dédiée.
 class ToolsHubScreen extends StatelessWidget {
   final RootMoteClient client;
-  const ToolsHubScreen({super.key, required this.client});
+  final TransferManager transfers;
+  const ToolsHubScreen({
+    super.key,
+    required this.client,
+    required this.transfers,
+  });
 
   void _showPhaseInfo(BuildContext context, String title, String detail) {
     showModalBottomSheet<void>(
@@ -60,10 +67,12 @@ class ToolsHubScreen extends StatelessWidget {
         _ToolTile(
           icon: Icons.folder_open_rounded,
           title: 'Explorateur de fichiers PC',
-          subtitle: 'Parcourir disques et dossiers, détails, créer ou supprimer',
+          subtitle: 'Parcourir disques et dossiers, télécharger & envoyer des fichiers',
           badge: 'Actif',
           onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => FileExplorerScreen(client: client)),
+            MaterialPageRoute(
+              builder: (_) => FileExplorerScreen(client: client, transfers: transfers),
+            ),
           ),
         ),
         _ToolTile(
@@ -79,11 +88,9 @@ class ToolsHubScreen extends StatelessWidget {
           icon: Icons.swap_vert_circle_rounded,
           title: 'Gestionnaire de Transferts',
           subtitle: 'Reprise automatique après coupure, pause, relance & SHA-256',
-          badge: 'Phase 3',
-          onTap: () => _showPhaseInfo(
-            context,
-            'Transferts Ultra-Robustes (Phase 3)',
-            'Transferts découpés en morceaux de 64 Ko avec vérification d’intégrité SHA-256, pause/reprise manuelle et reprise automatique exacte après coupure réseau.',
+          badge: 'Actif',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => TransfersScreen(manager: transfers)),
           ),
         ),
         _ToolTile(

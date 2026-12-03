@@ -1,11 +1,19 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/client.dart';
 import '../core/theme.dart';
+import '../core/transfer_manager.dart';
+import 'transfers_screen.dart';
 
 class FileExplorerScreen extends StatefulWidget {
   final RootMoteClient client;
-  const FileExplorerScreen({super.key, required this.client});
+  final TransferManager transfers;
+  const FileExplorerScreen({
+    super.key,
+    required this.client,
+    required this.transfers,
+  });
 
   @override
   State<FileExplorerScreen> createState() => _FileExplorerScreenState();
@@ -74,6 +82,19 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     }
   }
 
+  Future<void> _uploadToCurrentDir() async {
+    if (_currentPath.isEmpty) return;
+    final picked = await FilePicker.platform.pickFiles();
+    final localPath = picked?.files.single.path;
+    if (localPath == null) return;
+    await widget.transfers.startUpload(localPath: localPath, remoteDir: _currentPath);
+    if (mounted) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => TransfersScreen(manager: widget.transfers)),
+      );
+    }
+  }
+
   Future<void> _createFolderDialog() async {
     if (_currentPath.isEmpty) return;
     final ctrl = TextEditingController();
@@ -136,6 +157,31 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
               style: const TextStyle(fontSize: 13),
             ),
             const SizedBox(height: 18),
+            if (!isDir) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await widget.transfers.startDownload(
+                      remotePath: path,
+                      fileName: name,
+                      knownSize: size,
+                    );
+                    if (mounted) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => TransfersScreen(manager: widget.transfers),
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('Télécharger sur mon téléphone'),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             Row(
               children: [
                 Expanded(
@@ -216,6 +262,11 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
         title: Text(_currentPath.isEmpty ? 'Explorateur PC' : _currentPath, overflow: TextOverflow.ellipsis),
         actions: [
           if (_currentPath.isNotEmpty) ...[
+            IconButton(
+              tooltip: 'Envoyer un fichier dans ce dossier',
+              icon: const Icon(Icons.upload_file_rounded),
+              onPressed: _uploadToCurrentDir,
+            ),
             IconButton(
               tooltip: 'Nouveau dossier',
               icon: const Icon(Icons.create_new_folder_rounded),

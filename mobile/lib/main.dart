@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'core/client.dart';
 import 'core/cloud_service.dart';
 import 'core/theme.dart';
+import 'core/transfer_manager.dart';
 import 'ui/account_screen.dart';
 import 'ui/connect_screen.dart';
 import 'ui/control_hub_screen.dart';
@@ -37,6 +38,7 @@ class RootMoteHome extends StatefulWidget {
 class _RootMoteHomeState extends State<RootMoteHome> {
   final RootMoteClient _client = RootMoteClient();
   final CloudService _cloud = CloudService();
+  late final TransferManager _transfers = TransferManager(_client);
   int _tabIndex = 0;
   bool _wasConnected = false;
 
@@ -95,7 +97,7 @@ class _RootMoteHomeState extends State<RootMoteHome> {
     final pages = [
       ConnectScreen(client: _client),
       ControlHubScreen(client: _client),
-      ToolsHubScreen(client: _client),
+      ToolsHubScreen(client: _client, transfers: _transfers),
       AccountScreen(client: _client, cloud: _cloud),
     ];
 
