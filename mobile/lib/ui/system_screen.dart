@@ -195,9 +195,9 @@ class _SystemScreenState extends State<SystemScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: RootMoteTokens.surface,
+              color: RootMoteTokens.surfaceOf(context),
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-              border: Border.all(color: RootMoteTokens.border),
+              border: Border.all(color: RootMoteTokens.borderOf(context)),
             ),
             child: _loading && info == null
                 ? const Center(
@@ -253,7 +253,7 @@ class _SystemScreenState extends State<SystemScreen> {
                       ),
                       if (disks.isNotEmpty) ...[
                         const SizedBox(height: 14),
-                        const Divider(color: RootMoteTokens.border),
+                        Divider(color: RootMoteTokens.borderOf(context)),
                         const SizedBox(height: 10),
                         const Text(
                           'Disques du PC',
@@ -293,9 +293,9 @@ class _SystemScreenState extends State<SystemScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: RootMoteTokens.surface,
+              color: RootMoteTokens.surfaceOf(context),
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-              border: Border.all(color: RootMoteTokens.border),
+              border: Border.all(color: RootMoteTokens.borderOf(context)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -330,17 +330,19 @@ class _SystemScreenState extends State<SystemScreen> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: RootMoteTokens.bg,
+                      color: RootMoteTokens.bgOf(context),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: RootMoteTokens.border),
+                      border: Border.all(
+                        color: RootMoteTokens.borderOf(context),
+                      ),
                     ),
                     child: Text(
                       _clipboardPreview,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: RootMoteTokens.textSecondary,
+                        color: RootMoteTokens.textSecondaryOf(context),
                       ),
                     ),
                   ),
@@ -355,9 +357,9 @@ class _SystemScreenState extends State<SystemScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: RootMoteTokens.surface,
+              color: RootMoteTokens.surfaceOf(context),
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-              border: Border.all(color: RootMoteTokens.border),
+              border: Border.all(color: RootMoteTokens.borderOf(context)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

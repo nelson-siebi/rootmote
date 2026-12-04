@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/theme.dart';
 import '../core/transfer_manager.dart';
@@ -51,6 +54,97 @@ class _TransfersScreenState extends State<TransfersScreen> {
       }
     }
     await widget.manager.startUpload(localPath: path, remoteDir: targetDir);
+  }
+
+  Future<void> _showTaskDetails(TransferTask t) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 26),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              t.fileName,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Enregistré sur le téléphone :\n${t.localPath}',
+              style: RootMoteTokens.tabular.copyWith(
+                fontSize: 12,
+                color: RootMoteTokens.textSecondaryOf(ctx),
+              ),
+            ),
+            if (t.remotePath.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Chemin PC :\n${t.remotePath}',
+                style: RootMoteTokens.tabular.copyWith(
+                  fontSize: 12,
+                  color: RootMoteTokens.textSecondaryOf(ctx),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: t.localPath));
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Chemin copié dans le presse-papiers',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 17),
+                    label: const Text('Copier chemin'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (t.direction == TransferDirection.downloadFromPc)
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () async {
+                        try {
+                          final f = File(t.localPath);
+                          if (await f.exists()) await f.delete();
+                        } catch (_) {}
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Fichier supprimé du téléphone'),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        size: 17,
+                        color: RootMoteTokens.danger,
+                      ),
+                      label: const Text('Supprimer'),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   String _fmtBytes(int b) {
@@ -107,12 +201,12 @@ class _TransfersScreenState extends State<TransfersScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       'Téléchargez un fichier depuis l’Explorateur PC ou envoyez un fichier depuis votre téléphone.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
-                        color: RootMoteTokens.textSecondary,
+                        color: RootMoteTokens.textSecondaryOf(context),
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -133,114 +227,124 @@ class _TransfersScreenState extends State<TransfersScreen> {
                 final t = tasks[i];
                 final isErr = t.status == TransferStatus.failed;
                 final isDone = t.status == TransferStatus.completed;
-                return Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: RootMoteTokens.surface,
-                    borderRadius: BorderRadius.circular(
-                      RootMoteTokens.radiusSurface,
-                    ),
-                    border: Border.all(
-                      color: isErr
-                          ? RootMoteTokens.danger.withValues(alpha: 0.5)
-                          : isDone
-                          ? RootMoteTokens.signal.withValues(alpha: 0.5)
-                          : RootMoteTokens.border,
-                    ),
+                return InkWell(
+                  borderRadius: BorderRadius.circular(
+                    RootMoteTokens.radiusSurface,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            t.direction == TransferDirection.downloadFromPc
-                                ? Icons.download_rounded
-                                : Icons.upload_rounded,
-                            color: isErr
-                                ? RootMoteTokens.danger
-                                : RootMoteTokens.signal,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              t.fileName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
+                  onTap: () => _showTaskDetails(t),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: RootMoteTokens.surfaceOf(context),
+                      borderRadius: BorderRadius.circular(
+                        RootMoteTokens.radiusSurface,
+                      ),
+                      border: Border.all(
+                        color: isErr
+                            ? RootMoteTokens.danger.withValues(alpha: 0.5)
+                            : isDone
+                            ? RootMoteTokens.signalOf(context)
+                                  .withValues(alpha: 0.5)
+                            : RootMoteTokens.borderOf(context),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              t.direction == TransferDirection.downloadFromPc
+                                  ? Icons.download_rounded
+                                  : Icons.upload_rounded,
+                              color: isErr
+                                  ? RootMoteTokens.danger
+                                  : RootMoteTokens.signalOf(context),
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                t.fileName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
-                          Text(
-                            '${_fmtBytes(t.transferredBytes)} / ${_fmtBytes(t.totalBytes)}',
-                            style: RootMoteTokens.tabular.copyWith(
-                              fontSize: 11,
-                              color: RootMoteTokens.textSecondary,
+                            Text(
+                              '${_fmtBytes(t.transferredBytes)} / ${_fmtBytes(t.totalBytes)}',
+                              style: RootMoteTokens.tabular.copyWith(
+                                fontSize: 11,
+                                color: RootMoteTokens.textSecondaryOf(context),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: t.status == TransferStatus.verifying
-                              ? null
-                              : t.progress,
-                          minHeight: 6,
-                          backgroundColor: RootMoteTokens.bg,
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _statusLabel(t),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isErr
-                                    ? const Color(0xFFFCA5A5)
-                                    : isDone
-                                    ? RootMoteTokens.signal
-                                    : RootMoteTokens.textSecondary,
-                              ),
-                            ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: t.status == TransferStatus.verifying
+                                ? null
+                                : t.progress,
+                            minHeight: 6,
+                            backgroundColor: RootMoteTokens.bgOf(context),
                           ),
-                          if (t.status == TransferStatus.running)
-                            IconButton(
-                              tooltip: 'Pause',
-                              icon: const Icon(Icons.pause_rounded, size: 20),
-                              onPressed: () => widget.manager.pause(t),
-                            ),
-                          if (t.status == TransferStatus.paused ||
-                              t.status == TransferStatus.failed)
-                            IconButton(
-                              tooltip: 'Reprendre / Relancer',
-                              icon: const Icon(
-                                Icons.play_arrow_rounded,
-                                size: 20,
-                                color: RootMoteTokens.signal,
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                isDone
+                                    ? '${_statusLabel(t)} · Appuyer pour détails'
+                                    : _statusLabel(t),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isErr
+                                      ? RootMoteTokens.danger
+                                      : isDone
+                                      ? RootMoteTokens.signalOf(context)
+                                      : RootMoteTokens.textSecondaryOf(context),
+                                ),
                               ),
-                              onPressed: () => widget.manager.resumeOrRetry(t),
                             ),
-                          if (t.status == TransferStatus.running ||
-                              t.status == TransferStatus.paused)
-                            IconButton(
-                              tooltip: 'Annuler',
-                              icon: const Icon(
-                                Icons.close_rounded,
-                                size: 18,
-                                color: RootMoteTokens.danger,
+                            if (t.status == TransferStatus.running)
+                              IconButton(
+                                tooltip: 'Pause',
+                                icon: const Icon(Icons.pause_rounded, size: 20),
+                                onPressed: () => widget.manager.pause(t),
                               ),
-                              onPressed: () => widget.manager.cancel(t),
-                            ),
-                        ],
-                      ),
-                    ],
+                            if (t.status == TransferStatus.paused ||
+                                t.status == TransferStatus.failed)
+                              IconButton(
+                                tooltip: 'Reprendre / Relancer',
+                                icon: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 20,
+                                  color: RootMoteTokens.signal,
+                                ),
+                                onPressed: () =>
+                                    widget.manager.resumeOrRetry(t),
+                              ),
+                            if (t.status == TransferStatus.running ||
+                                t.status == TransferStatus.paused)
+                              IconButton(
+                                tooltip: 'Annuler',
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: RootMoteTokens.danger,
+                                ),
+                                onPressed: () => widget.manager.cancel(t),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 );
               },

@@ -682,20 +682,35 @@ fn capture_pc_webcam(quality: u8, max_width: u32) -> Result<Value, String> {
     use nokhwa::pixel_format::RgbFormat;
     use nokhwa::utils::{CameraIndex, RequestedFormat, RequestedFormatType};
     use nokhwa::Camera;
+    use std::sync::OnceLock;
 
-    let index = CameraIndex::Index(0);
-    let requested = RequestedFormat::new::<RgbFormat>(RequestedFormatType::AbsoluteHighestFrameRate);
-    let mut cam = Camera::new(index, requested)
-        .map_err(|e| format!("Webcam PC introuvable ou occupée: {e}"))?;
-    cam.open_stream()
-        .map_err(|e| format!("Ouverture webcam impossible: {e}"))?;
-    let frame = cam
-        .frame()
-        .map_err(|e| format!("Capture webcam impossible: {e}"))?;
+    static CAM_CACHE: OnceLock<Mutex<Option<Camera>>> = OnceLock::new();
+    let cache = CAM_CACHE.get_or_init(|| Mutex::new(None));
+    let mut guard = cache.lock().map_err(|_| "Verrou caméra occupé".to_string())?;
+
+    if guard.is_none() {
+        let index = CameraIndex::Index(0);
+        let req = RequestedFormat::new::<RgbFormat>(RequestedFormatType::AbsoluteHighestFrameRate);
+        let mut cam = Camera::new(index.clone(), req)
+            .or_else(|_| Camera::new(index, RequestedFormat::new::<RgbFormat>(RequestedFormatType::None)))
+            .map_err(|e| format!("Webcam PC introuvable ou occupée: {e}"))?;
+        cam.open_stream()
+            .map_err(|e| format!("Ouverture webcam impossible: {e}"))?;
+        *guard = Some(cam);
+    }
+
+    let cam = guard.as_mut().unwrap();
+    let frame = match cam.frame() {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = cam.stop_stream();
+            *guard = None;
+            return Err(format!("Capture webcam impossible: {e}"));
+        }
+    };
     let decoded = frame
         .decode_image::<RgbFormat>()
         .map_err(|e| format!("Décodage webcam impossible: {e}"))?;
-    let _ = cam.stop_stream();
 
     let w = decoded.width();
     let h = decoded.height();

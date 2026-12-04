@@ -380,17 +380,17 @@ class _GamepadScreenState extends State<GamepadScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: RootMoteTokens.surface,
+              color: RootMoteTokens.surfaceOf(context),
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
               border: Border.all(
-                color: RootMoteTokens.signal.withValues(alpha: 0.45),
+                color: RootMoteTokens.amber.withValues(alpha: 0.6),
               ),
             ),
-            child: const Text(
-              'Mode Universel actif (sans pilote : WASD, Souris, Clics, Espace). Pour une vraie manette Xbox XInput multi-joueurs J1–J4 sur Windows, installez ViGEmBus.',
+            child: Text(
+              'Mode Clavier/Souris (sans pilote) : ViGEmBus est absent sur ce PC. Pour jouer avec de vraies manettes Xbox J1–J4 (Blur, FIFA…), installez ViGEmBus sur votre PC Windows.',
               style: TextStyle(
                 fontSize: 12,
-                color: RootMoteTokens.textSecondary,
+                color: RootMoteTokens.textSecondaryOf(context),
               ),
             ),
           ),
@@ -402,7 +402,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
             minimumSize: const Size(double.infinity, 48),
-            side: const BorderSide(color: RootMoteTokens.border),
+            side: BorderSide(color: RootMoteTokens.borderOf(context)),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
             ),

@@ -11,6 +11,7 @@ import 'ui/connect_screen.dart';
 import 'ui/control_hub_screen.dart';
 import 'ui/onboarding_screen.dart';
 import 'ui/tools_hub_screen.dart';
+import 'ui/transfers_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -324,6 +325,64 @@ class _RootMoteHomeState extends State<RootMoteHome>
       ),
       body: Column(
         children: [
+          ListenableBuilder(
+            listenable: _transfers,
+            builder: (ctx, _) {
+              final active = _transfers.tasks
+                  .where(
+                    (t) =>
+                        t.status == TransferStatus.running ||
+                        t.status == TransferStatus.verifying ||
+                        t.status == TransferStatus.paused,
+                  )
+                  .toList();
+              if (active.isEmpty) return const SizedBox.shrink();
+              final first = active.first;
+              final pct = (first.progress * 100).round();
+              return InkWell(
+                onTap: () => Navigator.of(ctx).push(
+                  MaterialPageRoute(
+                    builder: (_) => TransfersScreen(manager: _transfers),
+                  ),
+                ),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  color: RootMoteTokens.signalDimOf(ctx),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.swap_vert_rounded,
+                        size: 16,
+                        color: RootMoteTokens.signalOf(ctx),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Transfert : ${first.fileName} ($pct%) · Appuyer pour voir',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: RootMoteTokens.signalOf(ctx),
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: RootMoteTokens.signalOf(ctx),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
           Expanded(
             child: IndexedStack(index: _tabIndex, children: pages),
           ),

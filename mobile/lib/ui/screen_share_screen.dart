@@ -273,80 +273,149 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isLandscape =
+        MediaQuery.of(context).orientation == Orientation.landscape;
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Partage d’écran'),
-        actions: [
-          if (_dir == _ShareDirection.pcToMobile) ...[
-            IconButton(
-              tooltip: _directTouchMode ? 'Mode Zoom' : 'Mode Contrôle Tactile',
-              icon: Icon(
-                _directTouchMode
-                    ? Icons.touch_app_rounded
-                    : Icons.zoom_in_rounded,
-                color: _directTouchMode
-                    ? RootMoteTokens.signal
-                    : RootMoteTokens.textSecondary,
-              ),
-              onPressed: () =>
-                  setState(() => _directTouchMode = !_directTouchMode),
-            ),
-            IconButton(
-              tooltip: _landscape ? 'Portrait' : 'Paysage',
-              icon: Icon(
-                _landscape
-                    ? Icons.stay_current_portrait_rounded
-                    : Icons.stay_current_landscape_rounded,
-              ),
-              onPressed: _toggleOrientation,
-            ),
-            IconButton(
-              tooltip: 'Qualité & FPS',
-              icon: const Icon(Icons.tune_rounded),
-              onPressed: _openSettingsSheet,
-            ),
-          ],
-        ],
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-            child: SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<_ShareDirection>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(
-                    value: _ShareDirection.pcToMobile,
-                    icon: Icon(Icons.desktop_windows_rounded, size: 17),
-                    label: Text('PC → Mobile'),
+      appBar: isLandscape
+          ? null
+          : AppBar(
+              title: const Text('Partage d’écran'),
+              actions: [
+                if (_dir == _ShareDirection.pcToMobile) ...[
+                  IconButton(
+                    tooltip: _directTouchMode
+                        ? 'Mode Zoom'
+                        : 'Mode Contrôle Tactile',
+                    icon: Icon(
+                      _directTouchMode
+                          ? Icons.touch_app_rounded
+                          : Icons.zoom_in_rounded,
+                      color: _directTouchMode
+                          ? RootMoteTokens.signalOf(context)
+                          : RootMoteTokens.textSecondaryOf(context),
+                    ),
+                    onPressed: () =>
+                        setState(() => _directTouchMode = !_directTouchMode),
                   ),
-                  ButtonSegment(
-                    value: _ShareDirection.mobileToPc,
-                    icon: Icon(Icons.smartphone_rounded, size: 17),
-                    label: Text('Mobile → PC'),
+                  IconButton(
+                    tooltip: _landscape ? 'Portrait' : 'Paysage',
+                    icon: Icon(
+                      _landscape
+                          ? Icons.stay_current_portrait_rounded
+                          : Icons.stay_current_landscape_rounded,
+                    ),
+                    onPressed: _toggleOrientation,
+                  ),
+                  IconButton(
+                    tooltip: 'Qualité & FPS',
+                    icon: const Icon(Icons.tune_rounded),
+                    onPressed: _openSettingsSheet,
                   ),
                 ],
-                selected: {_dir},
-                onSelectionChanged: (s) {
-                  setState(() => _dir = s.first);
-                  if (_dir == _ShareDirection.pcToMobile) {
-                    _startPcStream();
-                  } else {
-                    _stopPcStream();
-                  }
-                },
-              ),
+              ],
             ),
-          ),
-          Expanded(
-            child: _dir == _ShareDirection.pcToMobile
-                ? _buildPcToMobileView()
-                : _buildMobileToPcView(),
-          ),
-        ],
-      ),
+      body: isLandscape && _dir == _ShareDirection.pcToMobile
+          ? Stack(
+              children: [
+                Positioned.fill(child: _buildPcToMobileView()),
+                Positioned(
+                  top: 10,
+                  right: 12,
+                  child: SafeArea(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: Icon(
+                              _directTouchMode
+                                  ? Icons.touch_app_rounded
+                                  : Icons.zoom_in_rounded,
+                              color: _directTouchMode
+                                  ? RootMoteTokens.signal
+                                  : Colors.white,
+                              size: 20,
+                            ),
+                            onPressed: () => setState(
+                              () => _directTouchMode = !_directTouchMode,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.stay_current_portrait_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                            onPressed: _toggleOrientation,
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.tune_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                            onPressed: _openSettingsSheet,
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<_ShareDirection>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(
+                          value: _ShareDirection.pcToMobile,
+                          icon: Icon(Icons.desktop_windows_rounded, size: 17),
+                          label: Text('PC → Mobile'),
+                        ),
+                        ButtonSegment(
+                          value: _ShareDirection.mobileToPc,
+                          icon: Icon(Icons.smartphone_rounded, size: 17),
+                          label: Text('Mobile → PC'),
+                        ),
+                      ],
+                      selected: {_dir},
+                      onSelectionChanged: (s) {
+                        setState(() => _dir = s.first);
+                        if (_dir == _ShareDirection.pcToMobile) {
+                          _startPcStream();
+                        } else {
+                          _stopPcStream();
+                        }
+                      },
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: _dir == _ShareDirection.pcToMobile
+                      ? _buildPcToMobileView()
+                      : _buildMobileToPcView(),
+                ),
+              ],
+            ),
     );
   }
 

@@ -268,13 +268,20 @@ pub async fn run_desktop_ui(
             let med = media.clone();
             let peers = peer_slots.clone();
             tokio::spawn(async move {
-                let mut req_buf = [0u8; 1024];
+                let mut req_buf = [0u8; 8192];
                 let n = stream.read(&mut req_buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
                 let req_str = String::from_utf8_lossy(&req_buf[..n]);
                 let first_line = req_str.lines().next().unwrap_or("");
                 let path = first_line.split_whitespace().nth(1).unwrap_or("/");
 
-                if path.starts_with("/api/status") {
+                if path == "/favicon.ico" {
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                        .await;
+                } else if path.starts_with("/api/status") {
                     let slots: Vec<u8> = peers
                         .lock()
                         .map(|m| m.values().copied().collect())
@@ -356,6 +363,8 @@ pub async fn run_desktop_ui(
                     );
                     let _ = stream.write_all(resp.as_bytes()).await;
                 }
+                let _ = stream.flush().await;
+                let _ = stream.shutdown().await;
             });
         }
     }
