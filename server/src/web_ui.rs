@@ -3,7 +3,7 @@ use qrcode::render::svg;
 use qrcode::QrCode;
 use serde_json::json;
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -26,7 +26,7 @@ pub async fn run_desktop_ui(
     port: u16,
     info_data: DashboardInfo,
     media: LiveMediaState,
-    peer_slots: Arc<Mutex<HashMap<SocketAddr, u8>>>,
+    peer_slots: Arc<Mutex<HashMap<IpAddr, u8>>>,
 ) {
     let listener = match TcpListener::bind(("127.0.0.1", port)).await {
         Ok(l) => l,
