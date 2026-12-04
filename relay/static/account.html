@@ -82,6 +82,12 @@
       border:1px solid var(--sig); border-radius:14px; padding:16px 20px; margin-bottom:18px;
       animation:fadeUp .4s ease;
     }
+    .prof-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    @media (max-width: 640px) {
+      body { padding: 14px 12px; }
+      .panel { padding: 16px; }
+      .prof-grid { grid-template-columns:1fr; }
+    }
     footer { margin-top:32px; text-align:center; font-size:12.5px; color:var(--mut); }
   </style>
 </head>
@@ -182,7 +188,7 @@
       <h2>Mon Profil &amp; Sécurité</h2>
       <p class="sub">Modifiez votre nom d'affichage ou mettez à jour votre mot de passe.</p>
       <label>Nom d'affichage</label><input id="profName" placeholder="Votre nom" />
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div class="prof-grid">
         <div><label>Mot de passe actuel (pour changer)</label><input id="profCurPass" type="password" placeholder="••••••••" /></div>
         <div><label>Nouveau mot de passe (optionnel)</label><input id="profNewPass" type="password" placeholder="Min. 6 caractères" /></div>
       </div>

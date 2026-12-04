@@ -757,17 +757,8 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
     return Scaffold(
       backgroundColor: const Color(0xFF0A0C10),
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final h = box.maxHeight;
-            final w = box.maxWidth;
-            // Adaptive sizes guaranteed to fit ANY landscape phone without clipping!
-            final stickSize = (h * 0.42 * p.scale).clamp(96.0, 154.0);
-            final clusterSize = (h * 0.45 * p.scale).clamp(112.0, 166.0);
-            final dpadSize = (h * 0.36 * p.scale).clamp(94.0, 134.0);
-
-            return Stack(
-              children: [
+        child: Stack(
+          children: [
                 // Main Ergonomic Chassis
                 Positioned.fill(
                   child: Container(
@@ -925,9 +916,7 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                     ),
                   ),
                 ),
-              ],
-            );
-          },
+          ],
         ),
       ),
     );
@@ -1834,59 +1823,6 @@ class _ShoulderBtnState extends State<_ShoulderBtn> {
             fontWeight: FontWeight.w800,
             fontSize: 12,
             color: _down ? const Color(0xFF061B14) : RootMoteTokens.textPrimary,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MiniPill extends StatefulWidget {
-  final String label;
-  final ValueChanged<bool> onChanged;
-  final Color? accent;
-  const _MiniPill(this.label, this.onChanged, {this.accent});
-
-  @override
-  State<_MiniPill> createState() => _MiniPillState();
-}
-
-class _MiniPillState extends State<_MiniPill> {
-  bool _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.accent ?? RootMoteTokens.signal;
-    return Listener(
-      onPointerDown: (_) {
-        setState(() => _down = true);
-        widget.onChanged(true);
-      },
-      onPointerUp: (_) {
-        setState(() => _down = false);
-        widget.onChanged(false);
-      },
-      onPointerCancel: (_) {
-        if (_down) {
-          setState(() => _down = false);
-          widget.onChanged(false);
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: _down ? c : const Color(0xFF1F2633),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: widget.accent ?? const Color(0xFF333E52)),
-        ),
-        child: Text(
-          widget.label,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            color: _down
-                ? const Color(0xFF061B14)
-                : (widget.accent ?? RootMoteTokens.textSecondary),
           ),
         ),
       ),

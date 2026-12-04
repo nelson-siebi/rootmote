@@ -105,8 +105,15 @@
     }
     @media (max-width: 900px) {
       #appView { grid-template-columns:1fr; }
-      aside { height:auto; position:static; }
+      aside { height:auto; position:static; border-right:0; border-bottom:1px solid var(--border); }
+      aside nav { flex-direction:row; flex-wrap:wrap; gap:6px; }
+      aside nav a { padding:7px 10px; font-size:12.5px; }
       .grid-2, .grid-3 { grid-template-columns:1fr; }
+      main { padding:18px 14px; }
+    }
+    @media (max-width: 600px) {
+      #authView { margin: 4vh 14px; padding: 20px; }
+      .kpis { grid-template-columns: repeat(2, 1fr); }
     }
   </style>
 </head>
@@ -327,10 +334,12 @@
       <section id="page-payments" class="page">
         <div class="panel">
           <h2>Transactions Nelsius Pay</h2>
-          <table>
-            <thead><tr><th>Référence</th><th>Email</th><th>Plan</th><th>Montant</th><th>Statut</th><th>Action</th></tr></thead>
-            <tbody id="payBody"></tbody>
-          </table>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>Référence</th><th>Email</th><th>Plan</th><th>Montant</th><th>Statut</th><th>Action</th></tr></thead>
+              <tbody id="payBody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
