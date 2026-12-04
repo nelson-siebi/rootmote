@@ -17,9 +17,15 @@ jobs:
         run: |
           cargo test
           cargo build --release
-      - name: Download ViGEmBus driver for Windows Installer
+      - name: Download ViGEmBus & minimal ADB for Windows Installer
         run: |
           Invoke-WebRequest -Uri "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" -OutFile "installer\ViGEmBusSetup.exe"
+          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile "installer\pt.zip"
+          Expand-Archive -Path "installer\pt.zip" -DestinationPath "installer\pt" -Force
+          Copy-Item "installer\pt\platform-tools\adb.exe" "installer\adb.exe"
+          Copy-Item "installer\pt\platform-tools\AdbWinApi.dll" "installer\AdbWinApi.dll"
+          Copy-Item "installer\pt\platform-tools\AdbWinUsbApi.dll" "installer\AdbWinUsbApi.dll"
+          Remove-Item "installer\pt.zip","installer\pt" -Recurse -Force
       - name: Build Windows Installer (RootMote-Setup.exe)
         run: |
           if (Get-Command iscc -ErrorAction SilentlyContinue) {

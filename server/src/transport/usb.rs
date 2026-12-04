@@ -3,7 +3,16 @@ use tokio::process::Command;
 use tracing::{debug, info};
 
 fn silent_adb() -> Command {
-    let mut cmd = Command::new("adb");
+    let mut cmd = if let Ok(exe) = std::env::current_exe() {
+        let local_adb = exe.with_file_name(if cfg!(windows) { "adb.exe" } else { "adb" });
+        if local_adb.exists() {
+            Command::new(local_adb)
+        } else {
+            Command::new("adb")
+        }
+    } else {
+        Command::new("adb")
+    };
     #[cfg(target_os = "windows")]
     {
         const CREATE_NO_WINDOW: u32 = 0x08000000;

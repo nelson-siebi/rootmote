@@ -82,7 +82,7 @@ class CloudService extends ChangeNotifier {
   static const _kEmail = 'rootmote_user_email';
   static const _kName = 'rootmote_user_name';
 
-  String _cloudUrl = 'http://192.168.100.159:8090';
+  String _cloudUrl = 'http://57.129.200.81:8090';
   String? _token;
   String? _email;
   String? _displayName;

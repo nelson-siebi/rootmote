@@ -42,6 +42,9 @@ Name: "desktopicon"; Description: "Créer un raccourci RootMote sur le Bureau"; 
 
 [Files]
 Source: "..\server\target\release\rootmote-server.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "adb.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "AdbWinApi.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "AdbWinUsbApi.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "ViGEmBusSetup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Tasks: vigembus
 Source: "rootmote.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\scripts\install-windows.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
@@ -63,5 +66,6 @@ Filename: "{app}\{#MyAppExeName}"; Flags: nowait postinstall skipifsilent; Descr
 [Code]
 function ServiceExists(ServiceName: string): Boolean;
 begin
-  Result := RegKeyExists(HKEY_LOCAL_MACHINE, 'SYSTEM\CurrentControlSet\Services\' + ServiceName);
+  Result := RegKeyExists(HKEY_LOCAL_MACHINE, 'SYSTEM\CurrentControlSet\Services\' + ServiceName)
+         or RegKeyExists(HKEY_LOCAL_MACHINE, 'SYSTEM\CurrentControlSet\Services\NefariusViGEmBus');
 end;
