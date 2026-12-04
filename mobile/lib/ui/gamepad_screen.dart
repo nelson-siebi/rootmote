@@ -991,10 +991,10 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
     double cw,
     double ch,
   ) {
-    final pxW = (item.w * cw).clamp(44.0, cw * 0.75);
-    final pxH = (item.h * ch).clamp(36.0, ch * 0.92);
-    final left = (item.x * cw - pxW / 2).clamp(0.0, math.max(0.0, cw - pxW));
-    final top = (item.y * ch - pxH / 2).clamp(0.0, math.max(0.0, ch - pxH));
+    final pxW = (item.w * cw).clamp(44.0, cw * 0.75).toDouble();
+    final pxH = (item.h * ch).clamp(36.0, ch * 0.92).toDouble();
+    final left = (item.x * cw - pxW / 2).clamp(0.0, math.max(0.0, cw - pxW)).toDouble();
+    final top = (item.y * ch - pxH / 2).clamp(0.0, math.max(0.0, ch - pxH)).toDouble();
     final isSelected = _editMode && _selectedId == item.id;
 
     Widget child = _renderControl(item, isPs, pxW, pxH);
