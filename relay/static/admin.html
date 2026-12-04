@@ -166,6 +166,8 @@
           <div class="kpi"><div class="kpi-label">Version Gratuite</div><div class="kpi-val tabular" id="kFree">0</div></div>
           <div class="kpi"><div class="kpi-label">Revenus Nelsius Pay</div><div class="kpi-val tabular" id="kRev">0 FCFA</div></div>
           <div class="kpi"><div class="kpi-label">PC En Ligne</div><div class="kpi-val tabular" id="kOnline" style="color:var(--sky);">0</div></div>
+          <div class="kpi"><div class="kpi-label">Trafic Relayé</div><div class="kpi-val tabular" id="kTraffic">0 Mo</div></div>
+          <div class="kpi"><div class="kpi-label">Sessions Cloud</div><div class="kpi-val tabular" id="kSessions">0</div></div>
           <div class="kpi"><div class="kpi-label">Impressions Pubs</div><div class="kpi-val tabular" id="kAdsImp">0</div></div>
         </div>
         <div class="panel">
@@ -304,6 +306,10 @@
             <label>Dépôt GitHub</label><input id="s_github_url" />
             <label>Meta Description SEO</label><textarea id="s_seo_description" rows="2"></textarea>
             <label>Mots-clés SEO</label><input id="s_seo_keywords" />
+            <div class="grid-2">
+              <div><label>Limite Tunnels Simultanés (VPS 2Go)</label><input id="s_max_tunnels" type="number" /></div>
+              <div><label>Mode Maintenance</label><select id="s_maintenance_mode"><option value="false">Normal (Actif)</option><option value="true">Maintenance</option></select></div>
+            </div>
           </div>
         </div>
         <button class="btn" onclick="saveSettings()">Sauvegarder toute la configuration</button>
@@ -434,6 +440,8 @@
     document.getElementById('kFree').textContent = ov.free_users;
     document.getElementById('kRev').textContent = ov.revenue_xof.toLocaleString('fr-FR') + ' FCFA';
     document.getElementById('kOnline').textContent = ov.online_pcs;
+    document.getElementById('kTraffic').textContent = ((ov.bytes_relayed || 0) / (1024 * 1024)).toFixed(2) + ' Mo';
+    document.getElementById('kSessions').textContent = ov.total_sessions || 0;
     document.getElementById('kAdsImp').textContent = ads.reduce((s,a)=>s+(a.impressions||0), 0).toLocaleString('fr-FR');
 
     allUsers = users;

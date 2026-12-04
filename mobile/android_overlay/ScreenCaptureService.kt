@@ -11,6 +11,10 @@ import android.os.Build
 import android.os.IBinder
 
 class ScreenCaptureService : Service() {
+    companion object {
+        var onForegroundReady: (() -> Unit)? = null
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -45,6 +49,8 @@ class ScreenCaptureService : Service() {
         } else {
             startForeground(9879, notif)
         }
+        onForegroundReady?.invoke()
+        onForegroundReady = null
         return START_NOT_STICKY
     }
 }

@@ -117,9 +117,9 @@ class _ToolTile extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: RootMoteTokens.surface,
+        color: RootMoteTokens.surfaceOf(context),
         borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-        border: Border.all(color: RootMoteTokens.border),
+        border: Border.all(color: RootMoteTokens.borderOf(context)),
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -127,10 +127,10 @@ class _ToolTile extends StatelessWidget {
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            color: RootMoteTokens.surfaceRaised,
+            color: RootMoteTokens.raisedOf(context),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Icon(icon, color: RootMoteTokens.signal, size: 22),
+          child: Icon(icon, color: RootMoteTokens.signalOf(context), size: 22),
         ),
         title: Text(
           title,
@@ -140,9 +140,9 @@ class _ToolTile extends StatelessWidget {
           padding: const EdgeInsets.only(top: 3),
           child: Text(
             subtitle,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
-              color: RootMoteTokens.textSecondary,
+              color: RootMoteTokens.textSecondaryOf(context),
             ),
           ),
         ),

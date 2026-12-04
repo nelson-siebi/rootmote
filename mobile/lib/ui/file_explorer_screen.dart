@@ -84,6 +84,61 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
     }
   }
 
+  void _goUp() {
+    if (_parentPath != null && _parentPath!.isNotEmpty) {
+      _openDir(_parentPath!);
+    } else {
+      _loadRoots();
+    }
+  }
+
+  Future<void> _downloadFolder(String remoteDir, String folderName) async {
+    int count = 0;
+    Future<void> walk(String dir, int depth) async {
+      if (depth > 3) return;
+      final res = await widget.client.callRpc({'cmd': 'fs.list', 'path': dir});
+      if (res['ok'] != true) return;
+      final entries =
+          ((res['data'] as Map<String, dynamic>)['entries']
+              as List<dynamic>?) ??
+          [];
+      for (final raw in entries) {
+        final e = raw as Map<String, dynamic>;
+        final p = (e['path'] ?? '').toString();
+        final n = (e['name'] ?? '').toString();
+        if (e['is_dir'] == true) {
+          await walk(p, depth + 1);
+        } else {
+          final sz = (e['size'] as num?)?.toInt() ?? 0;
+          await widget.transfers.startDownload(
+            remotePath: p,
+            fileName: '${folderName}_$n',
+            knownSize: sz,
+          );
+          count++;
+        }
+      }
+    }
+
+    await walk(remoteDir, 0);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '$count fichier(s) du dossier « $folderName » mis en file de téléchargement.',
+          ),
+        ),
+      );
+      if (count > 0) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => TransfersScreen(manager: widget.transfers),
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _uploadToCurrentDir() async {
     if (_currentPath.isEmpty) return;
     final localPath = await pickLocalFile();
@@ -149,7 +204,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
 
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: RootMoteTokens.surface,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -177,6 +232,20 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
               style: const TextStyle(fontSize: 13),
             ),
             const SizedBox(height: 18),
+            if (isDir) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _downloadFolder(path, name);
+                  },
+                  icon: const Icon(Icons.folder_copy_rounded, size: 18),
+                  label: const Text('Télécharger tout le dossier'),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             if (!isDir) ...[
               SizedBox(
                 width: double.infinity,
@@ -304,159 +373,167 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
               )
               .toList();
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _currentPath.isEmpty ? 'Explorateur PC' : _currentPath,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          if (_currentPath.isNotEmpty) ...[
+    return PopScope(
+      canPop: _currentPath.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _goUp();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            _currentPath.isEmpty ? 'Explorateur PC' : _currentPath,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [
+            if (_currentPath.isNotEmpty) ...[
+              IconButton(
+                tooltip: 'Envoyer un fichier dans ce dossier',
+                icon: const Icon(Icons.upload_file_rounded),
+                onPressed: _uploadToCurrentDir,
+              ),
+              IconButton(
+                tooltip: 'Nouveau dossier',
+                icon: const Icon(Icons.create_new_folder_rounded),
+                onPressed: _createFolderDialog,
+              ),
+              IconButton(
+                tooltip: 'Dossier parent',
+                icon: const Icon(Icons.arrow_upward_rounded),
+                onPressed: _goUp,
+              ),
+            ],
             IconButton(
-              tooltip: 'Envoyer un fichier dans ce dossier',
-              icon: const Icon(Icons.upload_file_rounded),
-              onPressed: _uploadToCurrentDir,
-            ),
-            IconButton(
-              tooltip: 'Nouveau dossier',
-              icon: const Icon(Icons.create_new_folder_rounded),
-              onPressed: _createFolderDialog,
-            ),
-            IconButton(
-              tooltip: 'Dossier parent',
-              icon: const Icon(Icons.arrow_upward_rounded),
-              onPressed: () {
-                if (_parentPath != null && _parentPath!.isNotEmpty) {
-                  _openDir(_parentPath!);
-                } else {
-                  _loadRoots();
-                }
-              },
+              tooltip: 'Racines & Disques',
+              icon: const Icon(Icons.storage_rounded),
+              onPressed: _loadRoots,
             ),
           ],
-          IconButton(
-            tooltip: 'Racines & Disques',
-            icon: const Icon(Icons.storage_rounded),
-            onPressed: _loadRoots,
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          if (_currentPath.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-              child: TextField(
-                decoration: const InputDecoration(
-                  hintText: 'Filtrer dans ce dossier...',
-                  prefixIcon: Icon(Icons.search_rounded, size: 20),
-                  isDense: true,
-                ),
-                onChanged: (v) => setState(() => _filter = v),
-              ),
-            ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Text(
-                _error!,
-                style: const TextStyle(
-                  color: RootMoteTokens.danger,
-                  fontSize: 13,
+        ),
+        body: Column(
+          children: [
+            if (_currentPath.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                child: TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Filtrer dans ce dossier...',
+                    prefixIcon: Icon(Icons.search_rounded, size: 20),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => setState(() => _filter = v),
                 ),
               ),
-            ),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _currentPath.isEmpty
-                ? ListView.separated(
-                    padding: const EdgeInsets.all(14),
-                    itemCount: _roots.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (ctx, i) {
-                      final r = _roots[i];
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: RootMoteTokens.surface,
-                          borderRadius: BorderRadius.circular(
-                            RootMoteTokens.radiusControl,
-                          ),
-                          border: Border.all(color: RootMoteTokens.border),
-                        ),
-                        child: ListTile(
-                          leading: Icon(
-                            r['kind'] == 'drive'
-                                ? Icons.storage_rounded
-                                : Icons.folder_special_rounded,
-                            color: RootMoteTokens.signal,
-                          ),
-                          title: Text(
-                            (r['name'] ?? '').toString(),
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Text(
-                            (r['path'] ?? '').toString(),
-                            style: RootMoteTokens.tabular.copyWith(
-                              fontSize: 12,
-                              color: RootMoteTokens.textSecondary,
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: RootMoteTokens.danger,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _currentPath.isEmpty
+                  ? ListView.separated(
+                      padding: const EdgeInsets.all(14),
+                      itemCount: _roots.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (ctx, i) {
+                        final r = _roots[i];
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: RootMoteTokens.surfaceOf(context),
+                            borderRadius: BorderRadius.circular(
+                              RootMoteTokens.radiusControl,
+                            ),
+                            border: Border.all(
+                              color: RootMoteTokens.borderOf(context),
                             ),
                           ),
-                          trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () => _openDir((r['path'] ?? '').toString()),
-                        ),
-                      );
-                    },
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, __) =>
-                        const Divider(height: 1, color: RootMoteTokens.border),
-                    itemBuilder: (ctx, i) {
-                      final e = filtered[i];
-                      final isDir = e['is_dir'] == true;
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                        ),
-                        leading: Icon(
-                          _iconFor(e),
-                          color: isDir
-                              ? RootMoteTokens.signal
-                              : RootMoteTokens.textSecondary,
-                        ),
-                        title: Text(
-                          (e['name'] ?? '').toString(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 14),
-                        ),
-                        subtitle: isDir
-                            ? null
-                            : Text(
-                                _formatBytes((e['size'] as num?)?.toInt() ?? 0),
-                                style: RootMoteTokens.tabular.copyWith(
-                                  fontSize: 11,
-                                  color: RootMoteTokens.textSecondary,
-                                ),
+                          child: ListTile(
+                            leading: Icon(
+                              r['kind'] == 'drive'
+                                  ? Icons.storage_rounded
+                                  : Icons.folder_special_rounded,
+                              color: RootMoteTokens.signalOf(context),
+                            ),
+                            title: Text(
+                              (r['name'] ?? '').toString(),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
                               ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.more_vert_rounded, size: 18),
-                          onPressed: () => _showEntryDetails(e),
-                        ),
-                        onTap: () {
-                          if (isDir) {
-                            _openDir((e['path'] ?? '').toString());
-                          } else {
-                            _showEntryDetails(e);
-                          }
-                        },
-                      );
-                    },
-                  ),
-          ),
-        ],
+                            ),
+                            subtitle: Text(
+                              (r['path'] ?? '').toString(),
+                              style: RootMoteTokens.tabular.copyWith(
+                                fontSize: 12,
+                                color: RootMoteTokens.textSecondaryOf(context),
+                              ),
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () => _openDir((r['path'] ?? '').toString()),
+                          ),
+                        );
+                      },
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, __) => Divider(
+                        height: 1,
+                        color: RootMoteTokens.borderOf(context),
+                      ),
+                      itemBuilder: (ctx, i) {
+                        final e = filtered[i];
+                        final isDir = e['is_dir'] == true;
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                          ),
+                          leading: Icon(
+                            _iconFor(e),
+                            color: isDir
+                                ? RootMoteTokens.signalOf(context)
+                                : RootMoteTokens.textSecondaryOf(context),
+                          ),
+                          title: Text(
+                            (e['name'] ?? '').toString(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14),
+                          ),
+                          subtitle: isDir
+                              ? null
+                              : Text(
+                                  _formatBytes(
+                                    (e['size'] as num?)?.toInt() ?? 0,
+                                  ),
+                                  style: RootMoteTokens.tabular.copyWith(
+                                    fontSize: 11,
+                                    color: RootMoteTokens.textSecondary,
+                                  ),
+                                ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.more_vert_rounded, size: 18),
+                            onPressed: () => _showEntryDetails(e),
+                          ),
+                          onTap: () {
+                            if (isDir) {
+                              _openDir((e['path'] ?? '').toString());
+                            } else {
+                              _showEntryDetails(e);
+                            }
+                          },
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }

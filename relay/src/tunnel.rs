@@ -1,13 +1,14 @@
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::{mpsc, RwLock};
 use tracing::info;
 
-/// Priority queue sizing: Pro subscribers get 2.5x larger real-time buffer & priority slot.
-const CHANNEL_CAPACITY_FREE: usize = 48;
-const CHANNEL_CAPACITY_PRO: usize = 128;
+/// Priority queue sizing (tuned for 2 GB RAM VPS hosting multiple projects).
+const CHANNEL_CAPACITY_FREE: usize = 32;
+const CHANNEL_CAPACITY_PRO: usize = 96;
 
 pub struct OnlineHost {
     pub user_id: String,
@@ -19,6 +20,8 @@ pub struct OnlineHost {
 #[derive(Clone, Default)]
 pub struct TunnelRegistry {
     hosts: Arc<RwLock<HashMap<String, Arc<OnlineHost>>>>,
+    bytes_relayed: Arc<AtomicU64>,
+    total_sessions: Arc<AtomicU64>,
 }
 
 impl TunnelRegistry {
@@ -28,6 +31,14 @@ impl TunnelRegistry {
 
     pub async fn online_count(&self) -> usize {
         self.hosts.read().await.len()
+    }
+
+    pub fn bytes_relayed(&self) -> u64 {
+        self.bytes_relayed.load(Ordering::Relaxed)
+    }
+
+    pub fn total_sessions(&self) -> u64 {
+        self.total_sessions.load(Ordering::Relaxed)
     }
 
     pub async fn register_pc(
@@ -53,6 +64,7 @@ impl TunnelRegistry {
         });
 
         self.hosts.write().await.insert(device_id.clone(), host);
+        self.total_sessions.fetch_add(1, Ordering::Relaxed);
         info!(
             "[Tunnel] PC '{device_id}' online (tier={})",
             if is_pro { "PRO-PRIORITY" } else { "FREE" }
@@ -71,6 +83,7 @@ impl TunnelRegistry {
         while let Some(Ok(msg)) = ws_rx.next().await {
             match msg {
                 Message::Binary(data) => {
+                    self.bytes_relayed.fetch_add(data.len() as u64, Ordering::Relaxed);
                     if let Some(ref tx) = *client_tx.read().await {
                         let _ = tx.try_send(data);
                     }

@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod config;
 mod input;
 mod protocol;
@@ -26,6 +28,15 @@ async fn main() -> Result<()> {
         .init();
 
     let cfg = Config::parse();
+
+    // Single-instance guard: if background server is already running, just open the UI and exit.
+    if std::net::TcpStream::connect(("127.0.0.1", cfg.ui_port)).is_ok() {
+        if !cfg.silent {
+            open_app_ui(cfg.ui_port);
+        }
+        return Ok(());
+    }
+
     let pin = cfg.resolved_pin();
     let pc_name = cfg.resolved_name();
     let local_ip = local_ip_address::local_ip()
@@ -94,8 +105,9 @@ async fn main() -> Result<()> {
         };
         let ui_port = cfg.ui_port;
         let ui_media = media.clone();
+        let ui_peers = state.peer_slots.clone();
         tokio::spawn(async move {
-            web_ui::run_desktop_ui(ui_port, ui_info, ui_media).await;
+            web_ui::run_desktop_ui(ui_port, ui_info, ui_media, ui_peers).await;
         });
     }
 
@@ -153,7 +165,14 @@ async fn main() -> Result<()> {
         }
     });
 
-    // Run TCP control server until Ctrl+C
+    // Spawn TCP control server until Ctrl+C
+    if !cfg.silent {
+        let port = cfg.ui_port;
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+            open_app_ui(port);
+        });
+    }
     let tcp_port = cfg.tcp_port;
     tokio::select! {
         res = transport::lan::run_tcp_server(tcp_port, state) => {
@@ -167,4 +186,34 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn open_app_ui(port: u16) {
+    let url = format!("http://127.0.0.1:{port}");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let app_arg = format!("--app={url}");
+        let launched = std::process::Command::new("msedge.exe")
+            .args([&app_arg, "--window-size=980,720"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .is_ok()
+            || std::process::Command::new("chrome.exe")
+                .args([&app_arg, "--window-size=980,720"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .is_ok();
+        if !launched {
+            let _ = std::process::Command::new("cmd")
+                .args(["/C", "start", "", &url])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+    }
 }

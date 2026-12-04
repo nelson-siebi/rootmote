@@ -34,11 +34,11 @@ class _ControlHubScreenState extends State<ControlHubScreen> {
               style: ButtonStyle(
                 backgroundColor: WidgetStateProperty.resolveWith(
                   (s) => s.contains(WidgetState.selected)
-                      ? RootMoteTokens.surfaceRaised
-                      : RootMoteTokens.surface,
+                      ? RootMoteTokens.raisedOf(context)
+                      : RootMoteTokens.surfaceOf(context),
                 ),
-                side: const WidgetStatePropertyAll(
-                  BorderSide(color: RootMoteTokens.border),
+                side: WidgetStatePropertyAll(
+                  BorderSide(color: RootMoteTokens.borderOf(context)),
                 ),
               ),
               segments: const [

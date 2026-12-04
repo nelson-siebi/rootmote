@@ -57,7 +57,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final isLast = _page == _slides.length - 1;
 
     return Scaffold(
-      backgroundColor: RootMoteTokens.bg,
+      backgroundColor: RootMoteTokens.bgOf(context),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
@@ -110,7 +110,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           width: 72,
                           height: 72,
                           decoration: BoxDecoration(
-                            color: RootMoteTokens.surface,
+                            color: RootMoteTokens.surfaceOf(context),
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(
                               color: s.accent.withValues(alpha: 0.45),
@@ -122,21 +122,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         const SizedBox(height: 28),
                         Text(
                           s.title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 26,
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.5,
                             height: 1.15,
-                            color: RootMoteTokens.textPrimary,
+                            color: RootMoteTokens.textPrimaryOf(context),
                           ),
                         ),
                         const SizedBox(height: 14),
                         Text(
                           s.body,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 15,
                             height: 1.5,
-                            color: RootMoteTokens.textSecondary,
+                            color: RootMoteTokens.textSecondaryOf(context),
                           ),
                         ),
                       ],
@@ -159,8 +159,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(99),
                           color: _page == i
-                              ? RootMoteTokens.signal
-                              : RootMoteTokens.border,
+                              ? RootMoteTokens.signalOf(context)
+                              : RootMoteTokens.borderOf(context),
                         ),
                       ),
                     ),

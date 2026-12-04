@@ -134,6 +134,7 @@ class RootMoteClient extends ChangeNotifier {
   _LastTarget? _lastTarget;
   bool _userDisconnected = false;
   DateTime _lastPongAt = DateTime.now();
+  int _connEpoch = 0;
   bool _connected = false;
   bool _connecting = false;
   String _serverName = '';
@@ -259,6 +260,7 @@ class RootMoteClient extends ChangeNotifier {
     required String serverName,
   }) async {
     await disconnect();
+    final epoch = ++_connEpoch;
     _connecting = true;
     _error = null;
     notifyListeners();
@@ -269,18 +271,26 @@ class RootMoteClient extends ChangeNotifier {
         tcpPort,
         timeout: const Duration(seconds: 5),
       );
+      if (epoch != _connEpoch) {
+        socket.destroy();
+        return false;
+      }
       socket.setOption(SocketOption.tcpNoDelay, true);
       _tcp = socket;
       _rxBuffer.clear();
 
       _helloCompleter = Completer<HelloAck>();
       socket.listen(
-        _onStreamData,
+        (chunk) {
+          if (epoch == _connEpoch) _onStreamData(chunk);
+        },
         onError: (e) {
+          if (epoch != _connEpoch) return;
           _error = 'Erreur réseau: $e';
           disconnect();
         },
         onDone: () {
+          if (epoch != _connEpoch) return;
           if (_connected) disconnect();
         },
       );
@@ -414,6 +424,7 @@ class RootMoteClient extends ChangeNotifier {
       serverName: serverName,
     );
     await disconnect();
+    final epoch = ++_connEpoch;
     _connecting = true;
     _error = null;
     notifyListeners();
@@ -428,6 +439,10 @@ class RootMoteClient extends ChangeNotifier {
       final uri = Uri.parse('$wsBase/ws/client/$deviceId?token=$jwtToken');
       final ch = WebSocketChannel.connect(uri);
       await ch.ready.timeout(const Duration(seconds: 6));
+      if (epoch != _connEpoch) {
+        await ch.sink.close();
+        return false;
+      }
 
       _ws = ch;
       _rxBuffer.clear();
@@ -435,15 +450,17 @@ class RootMoteClient extends ChangeNotifier {
 
       ch.stream.listen(
         (data) {
-          if (data is List<int>) {
+          if (epoch == _connEpoch && data is List<int>) {
             _onStreamData(Uint8List.fromList(data));
           }
         },
         onError: (e) {
+          if (epoch != _connEpoch) return;
           _error = 'Tunnel Internet interrompu : $e';
           disconnect();
         },
         onDone: () {
+          if (epoch != _connEpoch) return;
           if (_connected) disconnect();
         },
       );
@@ -521,18 +538,17 @@ class RootMoteClient extends ChangeNotifier {
   }
 
   Future<void> disconnect({bool userInitiated = false}) async {
+    _connEpoch++;
     if (userInitiated) {
       _userDisconnected = true;
       _lastTarget = null;
     }
     _pingTimer?.cancel();
     _pingTimer = null;
-    try {
-      await _tcp?.close();
-    } catch (_) {}
+    _tcp?.destroy();
     _tcp = null;
     try {
-      await _ws?.sink.close();
+      await _ws?.sink.close().timeout(const Duration(milliseconds: 400));
     } catch (_) {}
     _ws = null;
     _udp?.close();
@@ -542,6 +558,17 @@ class RootMoteClient extends ChangeNotifier {
         await _btChannel.invokeMethod('disconnect');
       } catch (_) {}
     }
+    _rxBuffer.clear();
+    if (_helloCompleter != null && !_helloCompleter!.isCompleted) {
+      _helloCompleter!.completeError('Déconnecté');
+    }
+    _helloCompleter = null;
+    for (final c in _pendingRpc.values) {
+      if (!c.isCompleted) {
+        c.complete({'ok': false, 'error': 'Connexion fermée'});
+      }
+    }
+    _pendingRpc.clear();
     _connected = false;
     _connecting = false;
     _mode = TransportMode.none;

@@ -257,6 +257,8 @@ impl Database {
             ("github_oauth_client_id", ""),
             ("seo_description", "RootMote — Contrôlez votre PC depuis votre téléphone via Wi-Fi, USB, Bluetooth ou Internet. Open-source par Nelsius Studio Ltd."),
             ("seo_keywords", "RootMote, remote desktop, gamepad, manette PC, webcam mobile, Nelsius Studio"),
+            ("max_tunnels", "100"),
+            ("maintenance_mode", "false"),
         ];
         for (k, v) in defaults {
             conn.execute(

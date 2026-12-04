@@ -415,24 +415,32 @@ class MainActivity : FlutterActivity() {
 
     private fun startScreenCapture(resultCode: Int, data: Intent) {
         stopScreenCapture()
+        ScreenCaptureService.onForegroundReady = {
+            runOnUiThread {
+                beginMediaProjection(resultCode, data)
+            }
+        }
         val svc = Intent(this, ScreenCaptureService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(svc)
         } else {
             startService(svc)
         }
+    }
 
-        val metrics = resources.displayMetrics
-        val w = (metrics.widthPixels / 2).coerceIn(360, 720)
-        val h = (metrics.heightPixels / 2).coerceIn(640, 1280)
-        val dpi = metrics.densityDpi
+    private fun beginMediaProjection(resultCode: Int, data: Intent) {
+        try {
+            val metrics = resources.displayMetrics
+            val w = (metrics.widthPixels / 2).coerceIn(360, 720)
+            val h = (metrics.heightPixels / 2).coerceIn(640, 1280)
+            val dpi = metrics.densityDpi
 
-        val ht = HandlerThread("RootMoteScreen").apply { start() }
-        screenThread = ht
-        val handler = Handler(ht.looper)
+            val ht = HandlerThread("RootMoteScreen").apply { start() }
+            screenThread = ht
+            val handler = Handler(ht.looper)
 
-        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val proj = mpm.getMediaProjection(resultCode, data) ?: return
+            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val proj = mpm.getMediaProjection(resultCode, data) ?: return
         mediaProjection = proj
         proj.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
@@ -485,6 +493,9 @@ class MainActivity : FlutterActivity() {
             null,
             handler
         )
+        } catch (_: Exception) {
+            stopScreenCapture()
+        }
     }
 
     private fun stopScreenCapture() {

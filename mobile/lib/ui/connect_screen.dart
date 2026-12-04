@@ -338,9 +338,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: RootMoteTokens.border),
+                    side: BorderSide(color: RootMoteTokens.borderOf(context)),
                   ),
-                  onPressed: client.disconnect,
+                  onPressed: () => client.disconnect(userInitiated: true),
                   child: const Text('Déconnecter'),
                 ),
               ],
@@ -350,12 +350,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: RootMoteTokens.surface,
+              color: RootMoteTokens.surfaceOf(context),
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
               border: Border.all(
                 color: pcs.isNotEmpty
-                    ? RootMoteTokens.signal.withValues(alpha: 0.6)
-                    : RootMoteTokens.border,
+                    ? RootMoteTokens.signalOf(context).withValues(alpha: 0.6)
+                    : RootMoteTokens.borderOf(context),
               ),
             ),
             child: pcs.isEmpty
@@ -544,15 +544,15 @@ class _ModeTile extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: RootMoteTokens.surface,
+          color: RootMoteTokens.surfaceOf(context),
           borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-          border: Border.all(color: RootMoteTokens.border),
+          border: Border.all(color: RootMoteTokens.borderOf(context)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: RootMoteTokens.signal, size: 22),
+            Icon(icon, color: RootMoteTokens.signalOf(context), size: 22),
             const Spacer(),
             Text(
               title,

@@ -500,6 +500,8 @@ async fn admin_overview(
         .map(|p| p.amount_xof)
         .sum();
     let online_pcs = st.tunnels.online_count().await;
+    let bytes_relayed = st.tunnels.bytes_relayed();
+    let total_sessions = st.tunnels.total_sessions();
 
     Ok(Json(serde_json::json!({
         "total_users": users.len(),
@@ -507,6 +509,8 @@ async fn admin_overview(
         "free_users": users.len().saturating_sub(pro_users),
         "revenue_xof": revenue_xof,
         "online_pcs": online_pcs,
+        "bytes_relayed": bytes_relayed,
+        "total_sessions": total_sessions,
     })))
 }
 

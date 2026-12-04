@@ -2,6 +2,9 @@ use crate::rpc::LiveMediaState;
 use qrcode::render::svg;
 use qrcode::QrCode;
 use serde_json::json;
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tracing::info;
@@ -19,7 +22,12 @@ pub struct DashboardInfo {
 
 /// Ultra-lightweight local HTTP server (0% idle CPU, zero extra dependencies)
 /// serving the RootMote PC Desktop Dashboard on http://127.0.0.1:9879.
-pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo, media: LiveMediaState) {
+pub async fn run_desktop_ui(
+    port: u16,
+    info_data: DashboardInfo,
+    media: LiveMediaState,
+    peer_slots: Arc<Mutex<HashMap<SocketAddr, u8>>>,
+) {
     let listener = match TcpListener::bind(("127.0.0.1", port)).await {
         Ok(l) => l,
         Err(_) => return,
@@ -38,29 +46,39 @@ pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo, media: LiveMedi
 
     let html = format!(
         r##"<!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-theme="dark">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>RootMote PC — {pc_name}</title>
 <style>
-  :root {{ --bg:#0c0e12; --surf:#141820; --raised:#1c222d; --border:#283142; --txt:#f2f5fa; --mut:#94a3b8; --sig:#00e599; --sigd:#0d3327; }}
+  :root,[data-theme="dark"] {{ --bg:#090b0f; --surf:#11151d; --raised:#181e29; --border:#242d3d; --txt:#f2f5fa; --mut:#94a3b8; --sig:#00e599; --sig-ink:#042419; --sigd:rgba(0,229,153,0.12); --amb:#f59e0b; }}
+  [data-theme="light"] {{ --bg:#f6f8fb; --surf:#ffffff; --raised:#eef2f7; --border:#dbe2ec; --txt:#0f172a; --mut:#475569; --sig:#059669; --sig-ink:#ffffff; --sigd:rgba(5,150,105,0.12); --amb:#d97706; }}
   * {{ box-sizing:border-box; margin:0; padding:0; }}
-  body {{ font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:28px; }}
-  .wrap {{ max-width:860px; margin:0 auto; }}
-  header {{ display:flex; align-items:center; justify-content:space-between; padding-bottom:18px; border-bottom:1px solid var(--border); margin-bottom:24px; }}
-  .brand {{ font-size:20px; font-weight:700; display:flex; align-items:center; gap:10px; }}
-  .dot {{ width:10px; height:10px; border-radius:50%; background:var(--sig); }}
+  body {{ font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:24px; transition:background-color .25s ease,color .25s ease; }}
+  .wrap {{ max-width:900px; margin:0 auto; }}
+  header {{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-bottom:16px; border-bottom:1px solid var(--border); margin-bottom:22px; }}
+  .brand {{ font-size:20px; font-weight:800; display:flex; align-items:center; gap:10px; }}
+  .dot {{ width:10px; height:10px; border-radius:50%; background:var(--sig); transition:transform .25s ease; }}
+  .pill-group {{ display:inline-flex; background:var(--surf); border:1px solid var(--border); border-radius:10px; padding:3px; gap:2px; }}
+  .pill-btn {{ border:0; background:transparent; color:var(--mut); padding:5px 9px; border-radius:7px; font-size:12px; font-weight:600; cursor:pointer; }}
+  .pill-btn.active {{ background:var(--raised); color:var(--txt); }}
   .grid {{ display:grid; grid-template-columns:280px 1fr; gap:20px; }}
+  .grid.connected {{ grid-template-columns:1fr; }}
   @media (max-width:720px) {{ .grid {{ grid-template-columns:1fr; }} }}
-  .panel {{ background:var(--surf); border:1px solid var(--border); border-radius:14px; padding:20px; }}
+  .panel {{ background:var(--surf); border:1px solid var(--border); border-radius:14px; padding:20px; transition:border-color .2s ease; }}
   .qr {{ background:#f2f5fa; padding:12px; border-radius:12px; display:flex; justify-content:center; margin:14px 0; }}
-  .kv {{ display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid rgba(40,49,66,0.55); font-size:13.5px; }}
+  .kv {{ display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border); font-size:13.5px; }}
   .kv:last-child {{ border-bottom:none; }}
   .k {{ color:var(--mut); }}
   .v {{ font-weight:600; font-variant-numeric:tabular-nums; }}
-  .pill {{ padding:3px 10px; border-radius:99px; font-size:12px; font-weight:600; background:var(--sigd); color:var(--sig); border:1px solid rgba(0,229,153,0.4); }}
-  h2 {{ font-size:15px; font-weight:600; margin-bottom:10px; }}
+  .pill {{ padding:4px 10px; border-radius:99px; font-size:12px; font-weight:700; background:var(--sigd); color:var(--sig); border:1px solid rgba(0,229,153,0.4); }}
+  .warn-box {{ margin-top:14px; padding:12px 14px; border-radius:12px; border:1px solid var(--amb); background:rgba(245,158,11,0.12); font-size:12.5px; line-height:1.5; }}
+  .btn {{ display:inline-flex; align-items:center; gap:6px; background:var(--sig); color:var(--sig-ink); border:0; border-radius:9px; padding:8px 14px; font-weight:700; font-size:13px; text-decoration:none; cursor:pointer; }}
+  .btn.sec {{ background:var(--raised); color:var(--txt); border:1px solid var(--border); }}
+  .tools-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-top:16px; }}
+  .tool-card {{ background:var(--raised); border:1px solid var(--border); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:8px; }}
+  h2 {{ font-size:15px; font-weight:700; margin-bottom:10px; }}
   .hint {{ font-size:12.5px; color:var(--mut); line-height:1.5; margin-top:10px; }}
 </style>
 </head>
@@ -68,30 +86,89 @@ pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo, media: LiveMedi
   <div class="wrap">
     <header>
       <div class="brand"><span class="dot"></span> RootMote PC · {pc_name}</div>
-      <span class="pill">Actif · Veille 0 % CPU</span>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div class="pill-group">
+          <button class="pill-btn" data-theme-btn="system">Auto</button>
+          <button class="pill-btn" data-theme-btn="light">Clair</button>
+          <button class="pill-btn" data-theme-btn="dark">Sombre</button>
+        </div>
+        <span id="connPill" class="pill">En attente de connexion...</span>
+      </div>
     </header>
-    <div class="grid">
-      <div class="panel" style="text-align:center">
+
+    <div id="mainGrid" class="grid">
+      <div id="qrPanel" class="panel" style="text-align:center">
         <h2>Appairage rapide QR</h2>
         <div class="qr">{qr_svg}</div>
         <div class="v" style="font-size:22px;color:var(--sig);letter-spacing:2px">{pin}</div>
-        <p class="hint">Ouvrez RootMote sur votre téléphone : ce PC est détecté automatiquement en 1 clic sur le Wi-Fi.</p>
+        <p class="hint">Scannez avec l'app RootMote ou ouvrez l'onglet <strong>Appareils</strong> sur le même Wi-Fi / USB.</p>
       </div>
+
       <div class="panel">
-        <h2>État des connexions & services</h2>
+        <h2 id="panelTitle">Connexion PC prête</h2>
         <div class="kv"><span class="k">Adresse IP Wi-Fi</span><span class="v">{local_ip}</span></div>
         <div class="kv"><span class="k">Ports LAN (TCP / UDP)</span><span class="v">{tcp_port} / {udp_port}</span></div>
-        <div class="kv"><span class="k">Découverte Wi-Fi 1-Clic</span><span class="v" style="color:var(--sig)">Active (UDP 9878 + mDNS)</span></div>
-        <div class="kv"><span class="k">Tunnel USB (ADB)</span><span class="v" style="color:var(--sig)">Automatique</span></div>
-        <div class="kv"><span class="k">Bluetooth RFCOMM</span><span class="v" style="color:var(--sig)">Actif</span></div>
+        <div class="kv"><span class="k">Découverte Wi-Fi / USB / BT</span><span class="v" style="color:var(--sig)">Active (0% CPU)</span></div>
         <div class="kv"><span class="k">Relais Internet Cloud</span><span class="v">{cloud_status}</span></div>
         <div class="kv"><span class="k">Manettes (J1–J4)</span><span class="v">{gp_status}</span></div>
-        <div class="kv"><span class="k">Écran Mobile (Miroir)</span><span class="v"><a href="/mirror" style="color:var(--sig)">Ouvrir le miroir live →</a></span></div>
-        <div class="kv"><span class="k">Caméra Mobile (Webcam)</span><span class="v"><a href="/camera" style="color:var(--sig)">Ouvrir la webcam live →</a></span></div>
-        <p class="hint">Vous pouvez fermer cette fenêtre : RootMote continue de tourner silencieusement en arrière-plan sans consommer de CPU.</p>
+
+        {vigem_alert}
+
+        <div id="connectedTools" style="display:none;margin-top:18px;padding-top:16px;border-top:1px solid var(--border);">
+          <h2>Appareil connecté — Outils interactifs</h2>
+          <div class="tools-grid">
+            <div class="tool-card">
+              <strong>Écran Mobile Live</strong>
+              <span class="hint" style="margin:0;">Affichez et pilotez l'écran du téléphone depuis le PC.</span>
+              <a href="/mirror" class="btn">Ouvrir le miroir →</a>
+            </div>
+            <div class="tool-card">
+              <strong>Caméra Mobile (OBS / VLC)</strong>
+              <span class="hint" style="margin:0;">Utilisez le smartphone comme webcam HD sans fil.</span>
+              <a href="/camera" class="btn">Ouvrir la webcam →</a>
+            </div>
+            <div class="tool-card">
+              <strong>Transferts de fichiers</strong>
+              <span class="hint" style="margin:0;">Réception sécurisée avec vérification SHA-256.</span>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
+                <input id="autoAcc" type="checkbox" checked onchange="localStorage.setItem('rm_auto_accept', this.checked)" /> Accepter automatiquement
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <p class="hint">Vous pouvez fermer cette fenêtre : RootMote continue de tourner silencieusement sans terminal ni surcharge CPU.</p>
       </div>
     </div>
   </div>
+<script>
+  function applyTheme(mode) {{
+    localStorage.setItem('rm_pc_theme', mode);
+    const res = mode === 'system' ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : mode;
+    document.documentElement.setAttribute('data-theme', res);
+    document.querySelectorAll('[data-theme-btn]').forEach(b => b.classList.toggle('active', b.dataset.themeBtn === mode));
+  }}
+  document.querySelectorAll('[data-theme-btn]').forEach(b => b.addEventListener('click', () => applyTheme(b.dataset.themeBtn)));
+  applyTheme(localStorage.getItem('rm_pc_theme') || 'system');
+
+  async function pollStatus() {{
+    try {{
+      const s = await (await fetch('/api/status')).json();
+      const connected = (s.connected_count || 0) > 0;
+      document.getElementById('qrPanel').style.display = connected ? 'none' : 'block';
+      document.getElementById('mainGrid').classList.toggle('connected', connected);
+      document.getElementById('connectedTools').style.display = connected ? 'block' : 'none';
+      document.getElementById('connPill').textContent = connected
+        ? s.connected_count + ' appareil(s) connecté(s) · J' + (s.slots || [1]).join(', J')
+        : 'En attente de connexion...';
+      document.getElementById('panelTitle').textContent = connected
+        ? 'Session active avec votre téléphone'
+        : 'Connexion PC prête';
+    }} catch (_) {{}}
+    setTimeout(pollStatus, 1500);
+  }}
+  pollStatus();
+</script>
 </body>
 </html>"##,
         pc_name = info_data.pc_name,
@@ -106,9 +183,14 @@ pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo, media: LiveMedi
             "Local uniquement (--cloud-url)"
         },
         gp_status = if info_data.gamepad_active {
-            "Xbox 360 XInput (4 joueurs)"
+            "Xbox 360 XInput actif (4 joueurs J1-J4)"
         } else {
-            "Mode Universel sans pilote (4 joueurs)"
+            "Pilote ViGEmBus absent (Mode clavier)"
+        },
+        vigem_alert = if info_data.gamepad_active {
+            ""
+        } else {
+            r##"<div class="warn-box"><strong>Manettes Xbox (Blur, FIFA, etc.) :</strong> Le pilote gratuit <strong>ViGEmBus</strong> n'est pas installé sur ce PC. Sans lui, les jeux ne détectent pas les manettes J1-J4. <a href="https://github.com/nefarius/ViGEmBus/releases/latest" target="_blank" style="color:var(--amb);font-weight:700;text-decoration:underline;">Télécharger ViGEmBus →</a></div>"##
         }
     );
 
@@ -184,6 +266,7 @@ pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo, media: LiveMedi
             let m_html = mirror_html.clone();
             let c_html = camera_html.clone();
             let med = media.clone();
+            let peers = peer_slots.clone();
             tokio::spawn(async move {
                 let mut req_buf = [0u8; 1024];
                 let n = stream.read(&mut req_buf).await.unwrap_or(0);
@@ -191,7 +274,23 @@ pub async fn run_desktop_ui(port: u16, info_data: DashboardInfo, media: LiveMedi
                 let first_line = req_str.lines().next().unwrap_or("");
                 let path = first_line.split_whitespace().nth(1).unwrap_or("/");
 
-                if path.starts_with("/api/mobile_camera.mjpeg") {
+                if path.starts_with("/api/status") {
+                    let slots: Vec<u8> = peers
+                        .lock()
+                        .map(|m| m.values().copied().collect())
+                        .unwrap_or_default();
+                    let payload = json!({
+                        "connected_count": slots.len(),
+                        "slots": slots,
+                    })
+                    .to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                        payload.len(),
+                        payload
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                } else if path.starts_with("/api/mobile_camera.mjpeg") {
                     let hdr = b"HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=rootmote_frame\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
                     if stream.write_all(hdr).await.is_err() {
                         return;

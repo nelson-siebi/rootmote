@@ -75,10 +75,18 @@ class RootMoteTokens {
   static Color bgOf(BuildContext context) => isDark(context) ? bg : lightBg;
   static Color surfaceOf(BuildContext context) =>
       isDark(context) ? surface : lightSurface;
+  static Color raisedOf(BuildContext context) =>
+      isDark(context) ? surfaceRaised : lightRaised;
   static Color borderOf(BuildContext context) =>
       isDark(context) ? border : lightBorder;
   static Color signalOf(BuildContext context) =>
       isDark(context) ? signal : signalLight;
+  static Color signalDimOf(BuildContext context) =>
+      isDark(context) ? signalDim : const Color(0xFFD1FAE5);
+  static Color textPrimaryOf(BuildContext context) =>
+      isDark(context) ? textPrimary : const Color(0xFF0F172A);
+  static Color textSecondaryOf(BuildContext context) =>
+      isDark(context) ? textSecondary : const Color(0xFF475569);
 
   static ThemeData buildTheme() {
     const cs = ColorScheme.dark(

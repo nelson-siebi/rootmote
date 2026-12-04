@@ -87,17 +87,20 @@ class _RootMoteHomeState extends State<RootMoteHome>
   }
 
   Future<void> _initSession() async {
-    await _cloud.init();
     final prefs = await SharedPreferences.getInstance();
     final done = prefs.getBool('rootmote_onboarded') ?? false;
-    if (!mounted) return;
-    setState(() {
-      _showOnboarding = !done;
-      _prefsLoaded = true;
-    });
-    if (done) {
-      _maybePromptAuth();
+    if (mounted) {
+      setState(() {
+        _showOnboarding = !done;
+        _prefsLoaded = true;
+      });
     }
+    // Load cloud config, plans & ads in background so app opens instantaneously (<100ms)
+    _cloud.init().then((_) {
+      if (mounted && done) {
+        _maybePromptAuth();
+      }
+    });
   }
 
   @override
