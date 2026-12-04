@@ -2,13 +2,23 @@ use std::time::Duration;
 use tokio::process::Command;
 use tracing::{debug, info};
 
+fn silent_adb() -> Command {
+    let mut cmd = Command::new("adb");
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 /// Watches for Android devices connected via USB and automatically runs `adb reverse`
 /// so the phone can connect directly to `127.0.0.1:<tcp_port>` with sub-millisecond latency.
 pub async fn run_usb_adb_monitor(tcp_port: u16) {
     let mut last_device_count: usize = 0;
 
     loop {
-        if let Ok(out) = Command::new("adb").arg("devices").output().await {
+        if let Ok(out) = silent_adb().arg("devices").output().await {
             if out.status.success() {
                 let stdout = String::from_utf8_lossy(&out.stdout);
                 let devices: Vec<&str> = stdout
@@ -19,7 +29,7 @@ pub async fn run_usb_adb_monitor(tcp_port: u16) {
 
                 if !devices.is_empty() && devices.len() != last_device_count {
                     let spec = format!("tcp:{tcp_port}");
-                    match Command::new("adb")
+                    match silent_adb()
                         .args(["reverse", &spec, &spec])
                         .output()
                         .await

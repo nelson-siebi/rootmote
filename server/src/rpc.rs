@@ -198,8 +198,11 @@ fn handle_power(action: &str) -> Result<Value, String> {
 fn get_clipboard() -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
         let out = Command::new("powershell")
             .args(["-NoProfile", "-Command", "Get-Clipboard -Raw"])
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
             .map_err(|e| format!("Clipboard Windows erreur: {e}"))?;
         Ok(String::from_utf8_lossy(&out.stdout).to_string())
@@ -229,8 +232,11 @@ fn set_clipboard(text: &str) -> Result<(), String> {
 
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
         let mut child = Command::new("clip.exe")
             .stdin(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("clip.exe erreur: {e}"))?;
         if let Some(mut stdin) = child.stdin.take() {

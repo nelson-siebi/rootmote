@@ -53,5 +53,4 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""New-NetFirewallRule -DisplayName 'RootMote' -Direction Inbound -Protocol TCP -LocalPort 9876 -Action Allow -ErrorAction SilentlyContinue; New-NetFirewallRule -DisplayName 'RootMote UDP' -Direction Inbound -Protocol UDP -LocalPort 9877-9878 -Action Allow -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; Tasks: firewall
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--silent"; Flags: nowait postinstall runhidden skipifsilent; Description: "Démarrer RootMote en arrière-plan"
-Filename: "{app}\{#MyAppExeName}"; Flags: nowait postinstall skipifsilent; Description: "Ouvrir l'interface RootMote maintenant"
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait postinstall skipifsilent; Description: "Démarrer RootMote et ouvrir l'interface PC"
