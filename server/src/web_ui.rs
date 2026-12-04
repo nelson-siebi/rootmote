@@ -1,9 +1,11 @@
 use crate::rpc::LiveMediaState;
+use crate::transport::cloud::{CloudManager, DEFAULT_CLOUD_URL};
 use qrcode::render::svg;
 use qrcode::QrCode;
 use serde_json::json;
 use std::collections::HashMap;
 use std::net::IpAddr;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -27,6 +29,7 @@ pub async fn run_desktop_ui(
     info_data: DashboardInfo,
     media: LiveMediaState,
     peer_slots: Arc<Mutex<HashMap<IpAddr, u8>>>,
+    cloud_mgr: Arc<CloudManager>,
 ) {
     let listener = match TcpListener::bind(("127.0.0.1", port)).await {
         Ok(l) => l,
@@ -109,10 +112,41 @@ pub async fn run_desktop_ui(
         <div class="kv"><span class="k">Adresse IP Wi-Fi</span><span class="v">{local_ip}</span></div>
         <div class="kv"><span class="k">Ports LAN (TCP / UDP)</span><span class="v">{tcp_port} / {udp_port}</span></div>
         <div class="kv"><span class="k">Découverte Wi-Fi / USB / BT</span><span class="v" style="color:var(--sig)">Active (0% CPU)</span></div>
-        <div class="kv"><span class="k">Relais Internet Cloud</span><span class="v">{cloud_status}</span></div>
+        <div class="kv"><span class="k">Relais Internet Cloud</span><span id="cloudStatusVal" class="v">{cloud_status}</span></div>
         <div class="kv"><span class="k">Manettes (J1–J4)</span><span class="v">{gp_status}</span></div>
 
         {vigem_alert}
+
+        <div id="pendingBanner" style="display:none;margin-top:14px;padding:12px 14px;border-radius:10px;background:rgba(56,189,248,0.12);border:1px solid #38bdf8;">
+          <div style="font-size:13px;font-weight:700;margin-bottom:8px;">Demande de connexion Internet : <span id="pendingDevName"></span></div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn" style="background:var(--sig);color:var(--sig-ink);border:0;" onclick="resolvePending(true)">Accepter</button>
+            <button class="btn" onclick="resolvePending(false)">Refuser</button>
+          </div>
+        </div>
+
+        <div id="cloudBox" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+          <h2 style="margin-bottom:8px;">Connexion Internet (Cloud RootMote)</h2>
+          <div id="cloudLoggedOut">
+            <p class="hint" style="margin-top:0;margin-bottom:10px;">Connectez ce PC une seule fois à votre compte RootMote pour le piloter à distance par Internet sans aucune commande.</p>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+              <input id="clEmail" type="email" placeholder="Email RootMote" style="background:var(--bg);color:var(--txt);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:13px;" />
+              <input id="clPass" type="password" placeholder="Mot de passe" style="background:var(--bg);color:var(--txt);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:13px;" />
+            </div>
+            <button class="btn" style="background:var(--sig);color:var(--sig-ink);border:0;width:100%;" onclick="cloudLogin()">Activer la connexion Internet automatique</button>
+            <div id="clErr" style="font-size:12px;color:#f87171;margin-top:6px;"></div>
+          </div>
+          <div id="cloudLoggedIn" style="display:none;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <span style="font-size:13px;">Compte lié : <strong id="clEmailLbl"></strong></span>
+              <button class="btn" style="padding:5px 10px;font-size:12px;" onclick="cloudDisconnect()">Déconnecter</button>
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
+              <input id="clAutoAccept" type="checkbox" onchange="toggleAutoAccept(this.checked)" />
+              Connexion automatique par Internet (si décoché : popup de validation avant chaque connexion)
+            </label>
+          </div>
+        </div>
 
         <div id="connectedTools" style="display:none;margin-top:18px;padding-top:16px;border-top:1px solid var(--border);">
           <h2>Appareil connecté — Outils interactifs</h2>
@@ -164,8 +198,73 @@ pub async fn run_desktop_ui(
       document.getElementById('panelTitle').textContent = connected
         ? 'Session active avec votre téléphone'
         : 'Connexion PC prête';
+      const clEl = document.getElementById('cloudStatusVal');
+      if (clEl) {{
+        clEl.textContent = s.cloud_connected
+          ? 'Connecté (Internet actif)'
+          : (s.cloud_enabled ? 'Connexion au relais...' : 'Local uniquement');
+        clEl.style.color = s.cloud_connected ? 'var(--sig)' : 'var(--mut)';
+      }}
+      document.getElementById('cloudLoggedOut').style.display = s.cloud_enabled ? 'none' : 'block';
+      document.getElementById('cloudLoggedIn').style.display = s.cloud_enabled ? 'block' : 'none';
+      if (s.cloud_enabled) {{
+        document.getElementById('clEmailLbl').textContent = s.cloud_email || 'Connecté via clé';
+        document.getElementById('clAutoAccept').checked = !!s.cloud_auto_accept;
+      }}
+      const pb = document.getElementById('pendingBanner');
+      if (s.pending_device) {{
+        pb.style.display = 'block';
+        document.getElementById('pendingDevName').textContent = s.pending_device;
+      }} else {{
+        pb.style.display = 'none';
+      }}
     }} catch (_) {{}}
     setTimeout(pollStatus, 1500);
+  }}
+
+  async function cloudLogin() {{
+    const email = document.getElementById('clEmail').value.trim();
+    const password = document.getElementById('clPass').value;
+    const err = document.getElementById('clErr');
+    err.textContent = '';
+    try {{
+      const r = await fetch('https://rootmote.izyboost.site/api/auth/login', {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify({{ email, password }})
+      }});
+      const d = await r.json().catch(() => ({{}}));
+      if (!r.ok || !d.token) {{
+        err.textContent = d.error || 'Identifiants invalides';
+        return;
+      }}
+      await fetch('/api/cloud/connect', {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify({{ cloud_url: 'https://rootmote.izyboost.site', token: d.token, email }})
+      }});
+      pollStatus();
+    }} catch (e) {{
+      err.textContent = 'Erreur réseau vers rootmote.izyboost.site';
+    }}
+  }}
+
+  async function cloudDisconnect() {{
+    await fetch('/api/cloud/disconnect', {{ method: 'POST' }});
+    pollStatus();
+  }}
+
+  async function toggleAutoAccept(val) {{
+    await fetch('/api/cloud/auto_accept', {{
+      method: 'POST',
+      headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{ auto_accept: val }})
+    }});
+  }}
+
+  async function resolvePending(allow) {{
+    await fetch('/api/cloud/approve?allow=' + (allow ? '1' : '0'), {{ method: 'POST' }});
+    pollStatus();
   }}
   pollStatus();
 </script>
@@ -267,6 +366,7 @@ pub async fn run_desktop_ui(
             let c_html = camera_html.clone();
             let med = media.clone();
             let peers = peer_slots.clone();
+            let cloud = cloud_mgr.clone();
             tokio::spawn(async move {
                 let mut req_buf = [0u8; 8192];
                 let n = stream.read(&mut req_buf).await.unwrap_or(0);
@@ -276,19 +376,50 @@ pub async fn run_desktop_ui(
                 let req_str = String::from_utf8_lossy(&req_buf[..n]);
                 let first_line = req_str.lines().next().unwrap_or("");
                 let path = first_line.split_whitespace().nth(1).unwrap_or("/");
+                let req_body = req_str.split("\r\n\r\n").nth(1).unwrap_or("").trim();
 
                 if path == "/favicon.ico" {
                     let _ = stream
                         .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
                         .await;
+                } else if path.starts_with("/api/cloud/connect") {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(req_body) {
+                        let url = v.get("cloud_url").and_then(|s| s.as_str()).unwrap_or(DEFAULT_CLOUD_URL).to_string();
+                        let tok = v.get("token").and_then(|s| s.as_str()).unwrap_or("").to_string();
+                        let email = v.get("email").and_then(|s| s.as_str()).map(|s| s.to_string());
+                        if !tok.is_empty() {
+                            let auto = cloud.auto_accept.load(Ordering::Relaxed);
+                            cloud.start_tunnel(url, tok, email, auto, true);
+                        }
+                    }
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                } else if path.starts_with("/api/cloud/disconnect") {
+                    cloud.stop_tunnel();
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                } else if path.starts_with("/api/cloud/auto_accept") {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(req_body) {
+                        let val = v.get("auto_accept").and_then(|b| b.as_bool()).unwrap_or(true);
+                        cloud.set_auto_accept(val);
+                    }
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                } else if path.starts_with("/api/cloud/approve") {
+                    let allow = path.contains("allow=1");
+                    cloud.resolve_pending(allow);
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else if path.starts_with("/api/status") {
                     let slots: Vec<u8> = peers
                         .lock()
                         .map(|m| m.values().copied().collect())
                         .unwrap_or_default();
+                    let cl_email = cloud.email.lock().ok().and_then(|g| g.clone());
                     let payload = json!({
                         "connected_count": slots.len(),
                         "slots": slots,
+                        "cloud_enabled": cloud.enabled.load(Ordering::Relaxed),
+                        "cloud_connected": cloud.connected.load(Ordering::Relaxed),
+                        "cloud_email": cl_email,
+                        "cloud_auto_accept": cloud.auto_accept.load(Ordering::Relaxed),
+                        "pending_device": cloud.pending_device(),
                     })
                     .to_string();
                     let resp = format!(

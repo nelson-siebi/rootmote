@@ -91,6 +91,18 @@ async fn main() -> Result<()> {
         println!("========================================================\n");
     }
 
+    let dev_id = cfg
+        .device_id
+        .clone()
+        .unwrap_or_else(|| pc_name.to_lowercase().replace(' ', "-"));
+    let cloud_mgr = transport::cloud::CloudManager::new(pc_name.clone(), dev_id, state.clone());
+
+    if let (Some(cloud_url), Some(cloud_token)) = (cfg.cloud_url.clone(), cfg.cloud_token.clone()) {
+        cloud_mgr.start_tunnel(cloud_url, cloud_token, None, true, true);
+    } else {
+        cloud_mgr.start_saved_if_any();
+    }
+
     // Spawn lightweight local PC Desktop Interface (http://127.0.0.1:9879)
     {
         let ui_info = web_ui::DashboardInfo {
@@ -101,13 +113,14 @@ async fn main() -> Result<()> {
             pin,
             pairing_uri: pairing_uri.clone(),
             gamepad_active: caps & protocol::CAP_GAMEPAD != 0,
-            cloud_enabled: cfg.cloud_url.is_some() && cfg.cloud_token.is_some(),
+            cloud_enabled: cloud_mgr.enabled.load(std::sync::atomic::Ordering::Relaxed),
         };
         let ui_port = cfg.ui_port;
         let ui_media = media.clone();
         let ui_peers = state.peer_slots.clone();
+        let ui_cloud = cloud_mgr.clone();
         tokio::spawn(async move {
-            web_ui::run_desktop_ui(ui_port, ui_info, ui_media, ui_peers).await;
+            web_ui::run_desktop_ui(ui_port, ui_info, ui_media, ui_peers, ui_cloud).await;
         });
     }
 
@@ -122,19 +135,6 @@ async fn main() -> Result<()> {
         let tcp_port = cfg.tcp_port;
         tokio::spawn(async move {
             transport::usb::run_usb_adb_monitor(tcp_port).await;
-        });
-    }
-
-    // Spawn Cloud Internet Tunnel if --cloud-url and --cloud-token are provided
-    if let (Some(cloud_url), Some(cloud_token)) = (cfg.cloud_url.clone(), cfg.cloud_token.clone()) {
-        let dev_id = cfg
-            .device_id
-            .clone()
-            .unwrap_or_else(|| pc_name.to_lowercase().replace(' ', "-"));
-        let name_clone = pc_name.clone();
-        let cloud_state = state.clone();
-        tokio::spawn(async move {
-            transport::cloud::run_cloud_tunnel(cloud_url, cloud_token, dev_id, name_clone, cloud_state).await;
         });
     }
 
