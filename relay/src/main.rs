@@ -444,17 +444,23 @@ async fn billing_checkout(
         format!("{trimmed}/api/v1")
     };
 
-    let secret_key = settings
-        .get("nelsius_pay_secret")
+    let api_key = settings
+        .get("nelsius_api_key")
         .filter(|s| !s.trim().is_empty())
-        .or_else(|| settings.get("nelsius_api_key").filter(|s| !s.trim().is_empty()))
+        .or_else(|| settings.get("nelsius_pay_secret").filter(|s| !s.trim().is_empty()))
         .cloned()
         .unwrap_or_default();
 
-    if secret_key.trim().is_empty() {
+    let secret_key = settings
+        .get("nelsius_pay_secret")
+        .filter(|s| !s.trim().is_empty())
+        .cloned()
+        .unwrap_or_else(|| api_key.clone());
+
+    if api_key.trim().is_empty() {
         return Err(err(
             StatusCode::BAD_REQUEST,
-            "Clé API secrète Nelsius Pay non configurée dans /admin#apikeys",
+            "Clé API Nelsius Pay non configurée dans /admin#apikeys",
         ));
     }
 
@@ -468,18 +474,17 @@ async fn billing_checkout(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let nelsius_res = http
-        .post(format!("{api_base}/checkout"))
+        .post(format!("{api_base}/checkout/initiate"))
+        .header("X-Api-Key", api_key.trim())
         .bearer_auth(secret_key.trim())
         .json(&serde_json::json!({
             "amount": final_amount,
             "currency": currency,
             "customer_email": user.email,
-            "customerEmail": user.email,
             "reference": tx_ref,
             "return_url": return_url,
-            "returnUrl": return_url,
             "cancel_url": cancel_url,
-            "description": format!("Abonnement {} ({})", plan.name, user.email),
+            "metadata": { "plan": plan.name, "email": user.email },
         }))
         .send()
         .await
@@ -550,10 +555,10 @@ async fn billing_verify(
     } else {
         format!("{trimmed}/api/v1")
     };
-    let secret_key = settings
-        .get("nelsius_pay_secret")
+    let api_key = settings
+        .get("nelsius_api_key")
         .filter(|s| !s.trim().is_empty())
-        .or_else(|| settings.get("nelsius_api_key").filter(|s| !s.trim().is_empty()))
+        .or_else(|| settings.get("nelsius_pay_secret").filter(|s| !s.trim().is_empty()))
         .cloned()
         .unwrap_or_default();
 
@@ -564,7 +569,7 @@ async fn billing_verify(
 
     let resp = http
         .get(format!("{api_base}/payments/{tx_ref}"))
-        .bearer_auth(secret_key.trim())
+        .header("X-Api-Key", api_key.trim())
         .send()
         .await
         .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("Erreur vérification: {e}")))?;
