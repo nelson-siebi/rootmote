@@ -237,6 +237,18 @@
 
     const plans = (await (await fetch('/api/plans')).json()).filter(p => p.price_xof > 0);
     document.getElementById('planSel').innerHTML = plans.map(p => `<option value="${p.id}">${p.name} — ${p.price_xof} FCFA (${p.duration_days}j)</option>`).join('');
+
+    const refParam = new URLSearchParams(location.search).get('ref');
+    if (refParam) {
+      try {
+        const vr = await (await fetch('/api/billing/verify/' + encodeURIComponent(refParam), { headers: { Authorization: 'Bearer ' + token } })).json();
+        if (vr.activated) {
+          document.getElementById('payMsg').textContent = 'Paiement confirmé ! Votre abonnement RootMote Pro est maintenant actif.';
+          document.getElementById('mPlan').textContent = 'PRO PRIORITAIRE';
+          history.replaceState({}, '', '/account');
+        }
+      } catch (_) {}
+    }
   }
 
   async function startPay() {

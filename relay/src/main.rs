@@ -3,6 +3,7 @@ mod db;
 mod tunnel;
 
 use axum::{
+    body::Bytes,
     extract::{Path, Query, State, WebSocketUpgrade},
     http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse},
@@ -107,12 +108,6 @@ struct CheckoutRes {
 }
 
 #[derive(Deserialize)]
-struct NelsiusWebhookReq {
-    tx_ref: String,
-    status: String,
-}
-
-#[derive(Deserialize)]
 struct AdminUpdateUserReq {
     plan: Option<String>,
     plan_days: Option<i64>,
@@ -189,6 +184,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/devices/:id", delete(delete_device))
         // Billing & Nelsius Pay
         .route("/api/billing/checkout", post(billing_checkout))
+        .route("/api/billing/verify/:tx_ref", get(billing_verify))
         .route("/api/webhooks/nelsius-pay", post(nelsius_webhook))
         // Admin APIs (protected by role == 'admin')
         .route("/api/admin/overview", get(admin_overview))
@@ -435,47 +431,228 @@ async fn billing_checkout(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let settings = st.db.get_settings().unwrap_or_default();
-    let base_url = settings
+    let raw_base = settings
         .get("nelsius_api_url")
         .cloned()
-        .unwrap_or_else(|| "https://api.nelsiuspay.com/v1".into());
-    let checkout_url = format!(
-        "{}/checkout?ref={}&amount={}&currency=XOF&email={}",
-        base_url.trim_end_matches('/'),
-        tx_ref,
-        final_amount,
-        user.email
-    );
+        .unwrap_or_else(|| "https://api.nelsiuspay.com/api/v1".into());
+    let trimmed = raw_base.trim().trim_end_matches('/');
+    let api_base = if trimmed.ends_with("/api/v1") {
+        trimmed.to_string()
+    } else if trimmed.ends_with("/v1") {
+        format!("{}/api/v1", trimmed.trim_end_matches("/v1"))
+    } else {
+        format!("{trimmed}/api/v1")
+    };
+
+    let secret_key = settings
+        .get("nelsius_pay_secret")
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| settings.get("nelsius_api_key").filter(|s| !s.trim().is_empty()))
+        .cloned()
+        .unwrap_or_default();
+
+    if secret_key.trim().is_empty() {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "Clé API secrète Nelsius Pay non configurée dans /admin#apikeys",
+        ));
+    }
+
+    let currency = "XAF".to_string();
+    let return_url = format!("https://rootmote.izyboost.site/account?ref={tx_ref}");
+    let cancel_url = "https://rootmote.izyboost.site/account?cancelled=1".to_string();
+
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let nelsius_res = http
+        .post(format!("{api_base}/checkout"))
+        .bearer_auth(secret_key.trim())
+        .json(&serde_json::json!({
+            "amount": final_amount,
+            "currency": currency,
+            "customer_email": user.email,
+            "customerEmail": user.email,
+            "reference": tx_ref,
+            "return_url": return_url,
+            "returnUrl": return_url,
+            "cancel_url": cancel_url,
+            "description": format!("Abonnement {} ({})", plan.name, user.email),
+        }))
+        .send()
+        .await
+        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("Erreur connexion Nelsius Pay: {e}")))?;
+
+    let status_code = nelsius_res.status();
+    let body_json: serde_json::Value = nelsius_res
+        .json()
+        .await
+        .unwrap_or_else(|_| serde_json::json!({}));
+
+    if !status_code.is_success() {
+        let api_msg = body_json
+            .get("message")
+            .or_else(|| body_json.get("error"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Refusé par Nelsius Pay");
+        return Err(err(
+            StatusCode::BAD_GATEWAY,
+            format!("Nelsius Pay ({status_code}): {api_msg}"),
+        ));
+    }
+
+    let checkout_url = body_json
+        .get("payment_url")
+        .or_else(|| body_json.get("checkout_url"))
+        .or_else(|| body_json.get("url"))
+        .or_else(|| body_json.pointer("/data/payment_url"))
+        .or_else(|| body_json.pointer("/data/checkout_url"))
+        .or_else(|| body_json.pointer("/data/url"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    if checkout_url.is_empty() {
+        return Err(err(
+            StatusCode::BAD_GATEWAY,
+            format!("URL de paiement absente de la réponse Nelsius Pay: {body_json}"),
+        ));
+    }
 
     Ok(Json(CheckoutRes {
         tx_ref,
         amount_xof: final_amount,
-        currency: "XOF".into(),
+        currency,
         provider: "Nelsius Pay".into(),
         checkout_url,
         discount_applied: discount,
     }))
 }
 
+async fn billing_verify(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(tx_ref): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    let _ = extract_user(&headers, &st)?;
+    let settings = st.db.get_settings().unwrap_or_default();
+    let raw_base = settings
+        .get("nelsius_api_url")
+        .cloned()
+        .unwrap_or_else(|| "https://api.nelsiuspay.com/api/v1".into());
+    let trimmed = raw_base.trim().trim_end_matches('/');
+    let api_base = if trimmed.ends_with("/api/v1") {
+        trimmed.to_string()
+    } else if trimmed.ends_with("/v1") {
+        format!("{}/api/v1", trimmed.trim_end_matches("/v1"))
+    } else {
+        format!("{trimmed}/api/v1")
+    };
+    let secret_key = settings
+        .get("nelsius_pay_secret")
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| settings.get("nelsius_api_key").filter(|s| !s.trim().is_empty()))
+        .cloned()
+        .unwrap_or_default();
+
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let resp = http
+        .get(format!("{api_base}/payments/{tx_ref}"))
+        .bearer_auth(secret_key.trim())
+        .send()
+        .await
+        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("Erreur vérification: {e}")))?;
+
+    let v: serde_json::Value = resp.json().await.unwrap_or_else(|_| serde_json::json!({}));
+    let pay_status = v
+        .get("status")
+        .or_else(|| v.pointer("/data/status"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_lowercase();
+
+    let mut activated = false;
+    if matches!(pay_status.as_str(), "paid" | "success" | "completed" | "succeeded") {
+        if let Ok(Some((user_id, _))) = st.db.confirm_payment(&tx_ref) {
+            activated = true;
+            if let Ok(Some(u)) = st.db.find_user_by_id(&user_id) {
+                let _ = st.db.log_email(&u.email, "Abonnement RootMote Pro activé (Nelsius Pay)", "queued");
+            }
+        }
+    }
+    Ok(Json(serde_json::json!({
+        "tx_ref": tx_ref,
+        "status": pay_status,
+        "activated": activated,
+    })))
+}
+
 async fn nelsius_webhook(
     State(st): State<AppState>,
     headers: HeaderMap,
-    Json(req): Json<NelsiusWebhookReq>,
+    body: Bytes,
 ) -> Result<StatusCode, ApiErr> {
     let settings = st.db.get_settings().unwrap_or_default();
     let expected_secret = settings.get("nelsius_webhook_secret").cloned().unwrap_or_default();
-    if !expected_secret.is_empty() {
+    if !expected_secret.trim().is_empty() {
+        use hmac::{Hmac, Mac};
+        use sha2::Sha256;
         let provided = headers
             .get("x-nelsius-signature")
             .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if provided != expected_secret {
+            .unwrap_or("")
+            .trim();
+        let mut hmac_ok = provided == expected_secret.trim();
+        if !hmac_ok {
+            if let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(expected_secret.trim().as_bytes()) {
+                mac.update(&body);
+                let hex_sig: String = mac
+                    .finalize()
+                    .into_bytes()
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                hmac_ok = provided.eq_ignore_ascii_case(&hex_sig)
+                    || provided.eq_ignore_ascii_case(&format!("sha256={hex_sig}"));
+            }
+        }
+        if !hmac_ok {
             return Err(err(StatusCode::UNAUTHORIZED, "Signature webhook invalide"));
         }
     }
 
-    if req.status.eq_ignore_ascii_case("paid") || req.status.eq_ignore_ascii_case("success") {
-        if let Ok(Some((user_id, _))) = st.db.confirm_payment(&req.tx_ref) {
+    let v: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|_| err(StatusCode::BAD_REQUEST, "JSON webhook invalide"))?;
+
+    let tx_ref = v
+        .get("tx_ref")
+        .or_else(|| v.get("reference"))
+        .or_else(|| v.pointer("/data/reference"))
+        .or_else(|| v.pointer("/data/tx_ref"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("");
+
+    let status_str = v
+        .get("status")
+        .or_else(|| v.pointer("/data/status"))
+        .or_else(|| v.get("event"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_lowercase();
+
+    if !tx_ref.is_empty()
+        && matches!(
+            status_str.as_str(),
+            "paid" | "success" | "completed" | "succeeded" | "payment.succeeded" | "checkout.completed"
+        )
+    {
+        if let Ok(Some((user_id, _))) = st.db.confirm_payment(tx_ref) {
             if let Ok(Some(u)) = st.db.find_user_by_id(&user_id) {
                 let _ = st
                     .db
@@ -690,10 +867,69 @@ async fn admin_broadcast_email(
 
     let count = targets.len();
     for u in targets {
-        let _ = st.db.log_email(&u.email, &req.subject, "sent_queued");
+        let db = st.db.clone();
+        let email = u.email.clone();
+        let subj = req.subject.clone();
+        let body = req.body.clone();
+        tokio::spawn(async move {
+            send_notideus_email(&db, &email, &subj, &body).await;
+        });
     }
-    let _ = &req.body;
     Ok(Json(serde_json::json!({ "queued": count })))
+}
+
+async fn send_notideus_email(db: &Database, to: &str, subject: &str, body_text: &str) {
+    let settings = db.get_settings().unwrap_or_default();
+    let api_key = settings.get("notideus_api_key").cloned().unwrap_or_default();
+    if api_key.trim().is_empty() {
+        let _ = db.log_email(to, subject, "queued_no_key");
+        return;
+    }
+    let base = settings
+        .get("notideus_api_url")
+        .cloned()
+        .unwrap_or_else(|| "https://api.notideus.com/v1".into());
+    let from_email = settings
+        .get("notideus_from_email")
+        .cloned()
+        .unwrap_or_else(|| "no-reply@rootmote.app".into());
+    let from_name = settings
+        .get("notideus_sender_name")
+        .cloned()
+        .unwrap_or_else(|| "RootMote".into());
+
+    let url = format!("{}/emails/send", base.trim().trim_end_matches('/'));
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build();
+    let Ok(http) = client else {
+        let _ = db.log_email(to, subject, "client_err");
+        return;
+    };
+    let res = http
+        .post(&url)
+        .bearer_auth(api_key.trim())
+        .json(&serde_json::json!({
+            "from": format!("{from_name} <{from_email}>"),
+            "to": to,
+            "subject": subject,
+            "text": body_text,
+            "html": format!("<p>{}</p>", body_text.replace('\n', "<br/>")),
+        }))
+        .send()
+        .await;
+
+    match res {
+        Ok(r) if r.status().is_success() => {
+            let _ = db.log_email(to, subject, "sent");
+        }
+        Ok(r) => {
+            let _ = db.log_email(to, subject, &format!("http_{}", r.status().as_u16()));
+        }
+        Err(_) => {
+            let _ = db.log_email(to, subject, "network_err");
+        }
+    }
 }
 
 async fn ws_pc(
