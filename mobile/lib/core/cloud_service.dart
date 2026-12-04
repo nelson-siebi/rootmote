@@ -91,6 +91,8 @@ class CloudService extends ChangeNotifier {
   String _adsBannerText =
       'Passez a RootMote Pro (2 000 FCFA/mois) : zero pub & priorite Internet.';
   bool _busy = false;
+  bool _needsVerification = false;
+  String? _pendingEmail;
   String? _error;
   List<CloudDevice> _devices = [];
   List<PricingPlan> _plans = [];
@@ -106,6 +108,8 @@ class CloudService extends ChangeNotifier {
   String get adsBannerText => _adsBannerText;
   bool get isLoggedIn => _token != null && _token!.isNotEmpty;
   bool get isBusy => _busy;
+  bool get needsVerification => _needsVerification;
+  String? get pendingEmail => _pendingEmail;
   String? get error => _error;
   List<CloudDevice> get devices => _devices;
   List<PricingPlan> get plans => _plans;
@@ -239,6 +243,75 @@ class CloudService extends ChangeNotifier {
     );
   }
 
+  Future<bool> verifyEmailCode(String code) async {
+    if (_pendingEmail == null) return false;
+    return _authRequest(
+      path: '/api/auth/verify-email',
+      body: {'email': _pendingEmail!, 'code': code.trim()},
+    );
+  }
+
+  Future<void> resendVerificationCode() async {
+    if (_pendingEmail == null) return;
+    try {
+      await http.post(
+        Uri.parse('$_cloudUrl/api/auth/resend-code'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': _pendingEmail!}),
+      );
+    } catch (_) {}
+  }
+
+  Future<bool> forgotPassword(String email) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$_cloudUrl/api/auth/forgot-password'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim()}),
+          )
+          .timeout(const Duration(seconds: 8));
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    _busy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$_cloudUrl/api/auth/reset-password'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'code': code.trim(),
+              'new_password': newPassword,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      _busy = false;
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        notifyListeners();
+        return true;
+      }
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      _error = (data['error'] ?? 'Code invalide').toString();
+    } catch (e) {
+      _busy = false;
+      _error = 'Erreur réseau : $e';
+    }
+    notifyListeners();
+    return false;
+  }
+
   Future<bool> _authRequest({
     required String path,
     required Map<String, dynamic> body,
@@ -258,6 +331,15 @@ class CloudService extends ChangeNotifier {
 
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode >= 200 && res.statusCode < 300) {
+        if (data['needs_verification'] == true) {
+          _needsVerification = true;
+          _pendingEmail = (data['email'] ?? body['email'] ?? '').toString();
+          _busy = false;
+          notifyListeners();
+          return false;
+        }
+        _needsVerification = false;
+        _pendingEmail = null;
         final user = data['user'] as Map<String, dynamic>;
         _token = data['token'] as String;
         _email = (user['email'] ?? '').toString();
@@ -274,8 +356,14 @@ class CloudService extends ChangeNotifier {
         await fetchDevices();
         return true;
       } else {
-        _error = (data['error'] ?? 'Erreur serveur (${res.statusCode})')
+        final msg = (data['error'] ?? 'Erreur serveur (${res.statusCode})')
             .toString();
+        if (msg.contains('EMAIL_NOT_VERIFIED')) {
+          _needsVerification = true;
+          _pendingEmail = (body['email'] ?? '').toString();
+          await resendVerificationCode();
+        }
+        _error = msg;
       }
     } catch (e) {
       _error = 'Serveur Cloud inaccessible ($_cloudUrl) : $e';

@@ -26,6 +26,7 @@ class _AccountScreenState extends State<AccountScreen> {
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
+  final _codeCtrl = TextEditingController();
   late final TextEditingController _urlCtrl;
 
   @override
@@ -39,8 +40,85 @@ class _AccountScreenState extends State<AccountScreen> {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _passCtrl.dispose();
+    _codeCtrl.dispose();
     _urlCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _openForgotDialog() async {
+    final fEmail = TextEditingController(text: _emailCtrl.text.trim());
+    final fCode = TextEditingController();
+    final fPass = TextEditingController();
+    int step = 1;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Mot de passe oublié'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: fEmail,
+                decoration: const InputDecoration(labelText: 'Adresse email'),
+              ),
+              if (step == 2) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: fCode,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Code reçu (6 chiffres)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: fPass,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Nouveau mot de passe',
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (step == 1) {
+                  await widget.cloud.forgotPassword(fEmail.text);
+                  setDlg(() => step = 2);
+                } else {
+                  final ok = await widget.cloud.resetPassword(
+                    email: fEmail.text,
+                    code: fCode.text,
+                    newPassword: fPass.text,
+                  );
+                  if (ok && ctx.mounted) {
+                    Navigator.pop(ctx);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Mot de passe mis à jour !'),
+                        ),
+                      );
+                    }
+                  }
+                }
+              },
+              child: Text(step == 1 ? 'Envoyer le code' : 'Valider'),
+            ),
+          ],
+        ),
+      ),
+    );
+    fEmail.dispose();
+    fCode.dispose();
+    fPass.dispose();
   }
 
   Future<void> _submitAuth() async {
@@ -288,14 +366,68 @@ class _AccountScreenState extends State<AccountScreen> {
           const SizedBox(height: 16),
         ],
 
-        if (!cloud.isLoggedIn) ...[
+        if (!cloud.isLoggedIn && cloud.needsVerification) ...[
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: RootMoteTokens.surfaceOf(context),
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+              border: Border.all(color: RootMoteTokens.borderOf(context)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Vérification de votre email',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Code envoyé à ${cloud.pendingEmail ?? ""}',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: RootMoteTokens.textSecondaryOf(context),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _codeCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Code de vérification (6 chiffres)',
+                    hintText: '123456',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: cloud.isBusy
+                            ? null
+                            : () =>
+                                  widget.cloud.verifyEmailCode(_codeCtrl.text),
+                        child: const Text('Valider le code'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton(
+                      onPressed: widget.cloud.resendVerificationCode,
+                      child: const Text('Renvoyer'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ] else if (!cloud.isLoggedIn) ...[
           // Auth Card (Login / Register)
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: RootMoteTokens.surface,
+              color: RootMoteTokens.surfaceOf(context),
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-              border: Border.all(color: RootMoteTokens.border),
+              border: Border.all(color: RootMoteTokens.borderOf(context)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -366,6 +498,16 @@ class _AccountScreenState extends State<AccountScreen> {
                           ),
                   ),
                 ),
+                if (!_isRegister) ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _openForgotDialog,
+                      child: const Text('Mot de passe oublié ?'),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

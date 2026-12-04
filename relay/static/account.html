@@ -114,7 +114,37 @@
     <label>Adresse email</label><input id="uEmail" type="email" placeholder="vous@exemple.com" />
     <label>Mot de passe</label><input id="uPass" type="password" />
     <button class="btn" style="width:100%" onclick="submitAuth()">Continuer</button>
+    <div style="margin-top:12px;text-align:right;">
+      <a href="javascript:void(0)" onclick="openForgot()" style="font-size:12.5px;">Mot de passe oublié ?</a>
+    </div>
     <div id="authErr" class="err"></div>
+  </div>
+
+  <div id="verifyBox" class="panel" style="display:none">
+    <h2>Vérification de votre email</h2>
+    <p class="sub">Un code à 6 chiffres vient d'être envoyé à <strong id="verEmailLbl"></strong>.</p>
+    <label>Code de vérification (6 chiffres)</label>
+    <input id="verCode" placeholder="123456" maxlength="6" />
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <button class="btn" style="flex:1" onclick="submitVerify()">Valider le code</button>
+      <button class="btn sec" onclick="resendVerify()">Renvoyer le code</button>
+    </div>
+    <div id="verErr" class="err"></div>
+  </div>
+
+  <div id="forgotBox" class="panel" style="display:none">
+    <h2>Mot de passe oublié</h2>
+    <p class="sub">Recevez un code de réinitialisation par email (Notideus).</p>
+    <label>Adresse email</label><input id="fEmail" type="email" placeholder="vous@exemple.com" />
+    <div id="fStep2" style="display:none">
+      <label>Code reçu (6 chiffres)</label><input id="fCode" placeholder="123456" maxlength="6" />
+      <label>Nouveau mot de passe</label><input id="fNewPass" type="password" />
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <button id="fBtn" class="btn" style="flex:1" onclick="submitForgot()">Envoyer le code</button>
+      <button class="btn sec" onclick="closeForgot()">Retour</button>
+    </div>
+    <div id="fErr" class="err"></div>
   </div>
 
   <div id="memberBox" style="display:none">
@@ -175,6 +205,17 @@
     document.getElementById('authErr').textContent = '';
   }
 
+  let pendingVerifyEmail = '';
+  let forgotStep = 1;
+
+  function showVerify(email) {
+    pendingVerifyEmail = email;
+    document.getElementById('verEmailLbl').textContent = email;
+    document.getElementById('authBox').style.display = 'none';
+    document.getElementById('verifyBox').style.display = 'block';
+    document.getElementById('verErr').textContent = '';
+  }
+
   async function submitAuth() {
     const email = document.getElementById('uEmail').value.trim();
     const password = document.getElementById('uPass').value;
@@ -183,10 +224,73 @@
     const body = regMode ? { email, password, display_name } : { email, password };
     const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
     const d = await r.json().catch(()=>({}));
-    if (!r.ok) { document.getElementById('authErr').textContent = d.error || 'Erreur'; return; }
+    if (!r.ok) {
+      if (d.error && d.error.includes('EMAIL_NOT_VERIFIED')) {
+        await fetch('/api/auth/resend-code', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ email }) });
+        showVerify(email);
+        return;
+      }
+      document.getElementById('authErr').textContent = d.error || 'Erreur';
+      return;
+    }
+    if (d.needs_verification) { showVerify(d.email || email); return; }
     token = d.token;
     localStorage.setItem('rm_user_token', token);
     loadMember();
+  }
+
+  async function submitVerify() {
+    const code = document.getElementById('verCode').value.trim();
+    const r = await fetch('/api/auth/verify-email', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ email: pendingVerifyEmail, code }) });
+    const d = await r.json().catch(()=>({}));
+    if (!r.ok) { document.getElementById('verErr').textContent = d.error || 'Code invalide'; return; }
+    document.getElementById('verifyBox').style.display = 'none';
+    token = d.token;
+    localStorage.setItem('rm_user_token', token);
+    loadMember();
+  }
+
+  async function resendVerify() {
+    await fetch('/api/auth/resend-code', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ email: pendingVerifyEmail }) });
+    document.getElementById('verErr').style.color = 'var(--sig)';
+    document.getElementById('verErr').textContent = 'Nouveau code envoyé par email.';
+  }
+
+  function openForgot() {
+    forgotStep = 1;
+    document.getElementById('authBox').style.display = 'none';
+    document.getElementById('forgotBox').style.display = 'block';
+    document.getElementById('fStep2').style.display = 'none';
+    document.getElementById('fBtn').textContent = 'Envoyer le code';
+    document.getElementById('fErr').textContent = '';
+  }
+
+  function closeForgot() {
+    document.getElementById('forgotBox').style.display = 'none';
+    document.getElementById('authBox').style.display = 'block';
+  }
+
+  async function submitForgot() {
+    const email = document.getElementById('fEmail').value.trim();
+    const errEl = document.getElementById('fErr');
+    errEl.style.color = 'var(--danger)';
+    if (forgotStep === 1) {
+      await fetch('/api/auth/forgot-password', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ email }) });
+      forgotStep = 2;
+      document.getElementById('fStep2').style.display = 'block';
+      document.getElementById('fBtn').textContent = 'Réinitialiser le mot de passe';
+      errEl.style.color = 'var(--sig)';
+      errEl.textContent = 'Code envoyé si le compte existe.';
+    } else {
+      const code = document.getElementById('fCode').value.trim();
+      const new_password = document.getElementById('fNewPass').value;
+      const r = await fetch('/api/auth/reset-password', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ email, code, new_password }) });
+      const d = await r.json().catch(()=>({}));
+      if (!r.ok) { errEl.textContent = d.error || 'Code invalide'; return; }
+      closeForgot();
+      document.getElementById('authErr').style.color = 'var(--sig)';
+      document.getElementById('authErr').textContent = 'Mot de passe mis à jour ! Connectez-vous.';
+    }
   }
 
   function logout() { localStorage.removeItem('rm_user_token'); token=''; location.reload(); }

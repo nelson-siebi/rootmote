@@ -206,6 +206,20 @@ impl Database {
             "ALTER TABLE users ADD COLUMN suspended_until INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        let _ = conn.execute(
+            "ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1",
+            [],
+        );
+        let _ = conn.execute(
+            "CREATE TABLE IF NOT EXISTS auth_codes (
+                 email TEXT NOT NULL,
+                 purpose TEXT NOT NULL,
+                 code TEXT NOT NULL,
+                 expires_at INTEGER NOT NULL,
+                 PRIMARY KEY(email, purpose)
+             )",
+            [],
+        );
 
         let ad_count: i64 = conn.query_row("SELECT COUNT(*) FROM ads", [], |r| r.get(0))?;
         if ad_count == 0 {
@@ -292,10 +306,11 @@ impl Database {
             "user"
         };
 
+        let verified_flag = if role == "admin" { 1 } else { 0 };
         conn.execute(
-            "INSERT INTO users (id, email, display_name, password_hash, role, plan, plan_expires_at, banned, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'free', 0, 0, ?6)",
-            params![id, email_norm, display_name.trim(), password_hash, role, now],
+            "INSERT INTO users (id, email, display_name, password_hash, role, plan, plan_expires_at, banned, email_verified, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'free', 0, 0, ?6, ?7)",
+            params![id, email_norm, display_name.trim(), password_hash, role, verified_flag, now],
         )?;
         Ok(UserRecord {
             id,
@@ -780,6 +795,71 @@ impl Database {
     pub fn delete_ad(&self, id: &str) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute("DELETE FROM ads WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn set_auth_code(&self, email: &str, purpose: &str, code: &str, ttl_secs: i64) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let email_norm = email.trim().to_lowercase();
+        let exp = unix_now() + ttl_secs;
+        conn.execute(
+            "INSERT INTO auth_codes (email, purpose, code, expires_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(email, purpose) DO UPDATE SET code = excluded.code, expires_at = excluded.expires_at",
+            params![email_norm, purpose, code.trim(), exp],
+        )?;
+        Ok(())
+    }
+
+    pub fn verify_auth_code(&self, email: &str, purpose: &str, code: &str) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        let email_norm = email.trim().to_lowercase();
+        let mut stmt = conn.prepare(
+            "SELECT code, expires_at FROM auth_codes WHERE email = ?1 AND purpose = ?2",
+        )?;
+        let mut rows = stmt.query(params![email_norm, purpose])?;
+        if let Some(row) = rows.next()? {
+            let expected: String = row.get(0)?;
+            let exp: i64 = row.get(1)?;
+            if expected == code.trim() && exp > unix_now() {
+                drop(rows);
+                drop(stmt);
+                let _ = conn.execute(
+                    "DELETE FROM auth_codes WHERE email = ?1 AND purpose = ?2",
+                    params![email_norm, purpose],
+                );
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn is_email_verified(&self, email: &str) -> bool {
+        let conn = self.conn.lock().unwrap();
+        let email_norm = email.trim().to_lowercase();
+        conn.query_row(
+            "SELECT email_verified FROM users WHERE email = ?1",
+            params![email_norm],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|v| v != 0)
+        .unwrap_or(true)
+    }
+
+    pub fn mark_email_verified(&self, email: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE users SET email_verified = 1 WHERE email = ?1",
+            params![email.trim().to_lowercase()],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_password(&self, email: &str, new_hash: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE users SET password_hash = ?1, email_verified = 1 WHERE email = ?2",
+            params![new_hash, email.trim().to_lowercase()],
+        )?;
         Ok(())
     }
 

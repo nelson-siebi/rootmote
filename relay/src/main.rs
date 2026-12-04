@@ -178,6 +178,10 @@ async fn main() -> anyhow::Result<()> {
         // Auth
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))
+        .route("/api/auth/verify-email", post(verify_email))
+        .route("/api/auth/resend-code", post(resend_code))
+        .route("/api/auth/forgot-password", post(forgot_password))
+        .route("/api/auth/reset-password", post(reset_password))
         .route("/api/auth/me", get(me))
         // User devices
         .route("/api/devices", get(list_devices))
@@ -311,10 +315,34 @@ async fn public_plans(State(st): State<AppState>) -> Json<Vec<PricingPlan>> {
     Json(plans)
 }
 
+fn gen_otp_code() -> String {
+    use rand::Rng;
+    let n: u32 = rand::thread_rng().gen_range(100_000..=999_999);
+    n.to_string()
+}
+
+#[derive(Deserialize)]
+struct VerifyEmailReq {
+    email: String,
+    code: String,
+}
+
+#[derive(Deserialize)]
+struct EmailOnlyReq {
+    email: String,
+}
+
+#[derive(Deserialize)]
+struct ResetPassReq {
+    email: String,
+    code: String,
+    new_password: String,
+}
+
 async fn register(
     State(st): State<AppState>,
     Json(req): Json<RegisterReq>,
-) -> Result<Json<AuthRes>, ApiErr> {
+) -> Result<Json<serde_json::Value>, ApiErr> {
     if !req.email.contains('@') || req.password.len() < 6 {
         return Err(err(
             StatusCode::BAD_REQUEST,
@@ -335,10 +363,43 @@ async fn register(
         .db
         .create_user(&req.email, &req.display_name, &hash, force_admin)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let _ = st.db.log_email(&user.email, "Bienvenue sur RootMote", "queued");
+
+    let has_mail = st
+        .db
+        .get_settings()
+        .ok()
+        .and_then(|s| s.get("notideus_api_key").cloned())
+        .map(|k| !k.trim().is_empty())
+        .unwrap_or(false);
+
+    if user.role != "admin" && has_mail {
+        let code = gen_otp_code();
+        let _ = st.db.set_auth_code(&user.email, "verify", &code, 900);
+        let db = st.db.clone();
+        let em = user.email.clone();
+        tokio::spawn(async move {
+            send_notideus_email(
+                &db,
+                &em,
+                "Code de vérification RootMote",
+                &format!("Bienvenue sur RootMote !\nVotre code de vérification est : {code}\nValide pendant 15 minutes."),
+            )
+            .await;
+        });
+        return Ok(Json(serde_json::json!({
+            "needs_verification": true,
+            "email": user.email,
+        })));
+    }
+
+    let _ = st.db.mark_email_verified(&user.email);
     let token = auth::create_jwt(&user.id, &user.email, &st.jwt_secret)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(AuthRes { token, user }))
+    Ok(Json(serde_json::json!({
+        "needs_verification": false,
+        "token": token,
+        "user": user,
+    })))
 }
 
 async fn login(
@@ -359,9 +420,103 @@ async fn login(
     if !auth::verify_password(&req.password, &user.password_hash) {
         return Err(err(StatusCode::UNAUTHORIZED, "Identifiants incorrects"));
     }
+    if !st.db.is_email_verified(&user.email) {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "EMAIL_NOT_VERIFIED: Vérifiez votre email avec le code reçu.",
+        ));
+    }
     let token = auth::create_jwt(&user.id, &user.email, &st.jwt_secret)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(AuthRes { token, user }))
+}
+
+async fn verify_email(
+    State(st): State<AppState>,
+    Json(req): Json<VerifyEmailReq>,
+) -> Result<Json<AuthRes>, ApiErr> {
+    let ok = st
+        .db
+        .verify_auth_code(&req.email, "verify", &req.code)
+        .unwrap_or(false);
+    if !ok {
+        return Err(err(StatusCode::BAD_REQUEST, "Code invalide ou expiré"));
+    }
+    let _ = st.db.mark_email_verified(&req.email);
+    let user = st
+        .db
+        .find_user_by_email(&req.email)
+        .unwrap_or(None)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "Compte introuvable"))?;
+    let token = auth::create_jwt(&user.id, &user.email, &st.jwt_secret)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(AuthRes { token, user }))
+}
+
+async fn resend_code(
+    State(st): State<AppState>,
+    Json(req): Json<EmailOnlyReq>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    if let Ok(Some(user)) = st.db.find_user_by_email(&req.email) {
+        let code = gen_otp_code();
+        let _ = st.db.set_auth_code(&user.email, "verify", &code, 900);
+        let db = st.db.clone();
+        let em = user.email.clone();
+        tokio::spawn(async move {
+            send_notideus_email(
+                &db,
+                &em,
+                "Nouveau code de vérification RootMote",
+                &format!("Votre code de vérification est : {code}\nValide pendant 15 minutes."),
+            )
+            .await;
+        });
+    }
+    Ok(Json(serde_json::json!({ "sent": true })))
+}
+
+async fn forgot_password(
+    State(st): State<AppState>,
+    Json(req): Json<EmailOnlyReq>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    if let Ok(Some(user)) = st.db.find_user_by_email(&req.email) {
+        let code = gen_otp_code();
+        let _ = st.db.set_auth_code(&user.email, "reset", &code, 900);
+        let db = st.db.clone();
+        let em = user.email.clone();
+        tokio::spawn(async move {
+            send_notideus_email(
+                &db,
+                &em,
+                "Réinitialisation mot de passe RootMote",
+                &format!("Votre code de réinitialisation est : {code}\nValide pendant 15 minutes."),
+            )
+            .await;
+        });
+    }
+    Ok(Json(serde_json::json!({ "sent": true })))
+}
+
+async fn reset_password(
+    State(st): State<AppState>,
+    Json(req): Json<ResetPassReq>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    if req.new_password.len() < 6 {
+        return Err(err(StatusCode::BAD_REQUEST, "Mot de passe < 6 caractères"));
+    }
+    let ok = st
+        .db
+        .verify_auth_code(&req.email, "reset", &req.code)
+        .unwrap_or(false);
+    if !ok {
+        return Err(err(StatusCode::BAD_REQUEST, "Code invalide ou expiré"));
+    }
+    let hash = auth::hash_password(&req.new_password)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    st.db
+        .update_password(&req.email, &hash)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "reset": true })))
 }
 
 async fn me(State(st): State<AppState>, headers: HeaderMap) -> Result<Json<db::UserRecord>, ApiErr> {
