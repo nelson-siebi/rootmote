@@ -111,13 +111,15 @@ jobs:
       - name: Flutter unit tests
         working-directory: mobile
         run: flutter test
-      - name: Build Android Release APK
+      - name: Build Android Release APK (Split ABI + Stripped Symbols)
         working-directory: mobile
-        run: flutter build apk --release
+        run: flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/app/outputs/symbols
       - uses: actions/upload-artifact@v4
         with:
           name: rootmote-android-apk
-          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            mobile/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
 
   release:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -132,7 +134,8 @@ jobs:
           mkdir -p release_assets
           find dist -name "RootMote-Setup.exe" -exec cp {} release_assets/RootMote-Setup.exe \;
           find dist -name "rootmote-server.exe" -exec cp {} release_assets/rootmote-server.exe \;
-          find dist -name "app-release.apk" -exec cp {} release_assets/rootmote-android.apk \;
+          find dist -name "app-arm64-v8a-release.apk" -exec cp {} release_assets/rootmote-android.apk \;
+          find dist -name "app-armeabi-v7a-release.apk" -exec cp {} release_assets/rootmote-android-32bit.apk \;
           find dist -name "rootmote-server" -exec cp {} release_assets/rootmote-server-linux \;
           find dist -name "rootmote-relay" -exec cp {} release_assets/rootmote-relay-linux \;
           ls -lh release_assets
