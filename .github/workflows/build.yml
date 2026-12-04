@@ -130,11 +130,12 @@ jobs:
       - name: Prepare release assets
         run: |
           mkdir -p release_assets
-          cp dist/rootmote-server-windows/RootMote-Setup.exe release_assets/RootMote-Setup.exe
-          cp dist/rootmote-server-windows/rootmote-server.exe release_assets/rootmote-server.exe
-          cp dist/rootmote-android-apk/app-release.apk release_assets/rootmote-android.apk
-          cp dist/rootmote-server-linux/rootmote-server release_assets/rootmote-server-linux
-          cp dist/rootmote-relay-linux/rootmote-relay release_assets/rootmote-relay-linux
+          find dist -name "RootMote-Setup.exe" -exec cp {} release_assets/RootMote-Setup.exe \;
+          find dist -name "rootmote-server.exe" -exec cp {} release_assets/rootmote-server.exe \;
+          find dist -name "app-release.apk" -exec cp {} release_assets/rootmote-android.apk \;
+          find dist -name "rootmote-server" -exec cp {} release_assets/rootmote-server-linux \;
+          find dist -name "rootmote-relay" -exec cp {} release_assets/rootmote-relay-linux \;
+          ls -lh release_assets
       - name: Publish GitHub Release v0.2.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
