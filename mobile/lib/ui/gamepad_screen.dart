@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sensors_plus/sensors_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/client.dart';
 import '../core/protocol.dart';
@@ -508,11 +510,96 @@ class _GamepadFullscreenPage extends StatefulWidget {
   State<_GamepadFullscreenPage> createState() => _GamepadFullscreenPageState();
 }
 
+class GamepadControlItem {
+  String id;
+  String kind; // stickL, stickR, dpad, cluster, wheel, pedal, button
+  String label;
+  String action; // a, b, x, y, lb, rb, lt, rt, start, back, guide, stickL, stickR, dpad, cluster, wheel
+  double x; // 0..1 normalized center X
+  double y; // 0..1 normalized center Y
+  double w; // 0.06..0.55 normalized width
+  double h; // 0.08..0.9 normalized height
+  int colorHex;
+
+  GamepadControlItem({
+    required this.id,
+    required this.kind,
+    required this.label,
+    required this.action,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    this.colorHex = 0xFF00E599,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'kind': kind,
+    'label': label,
+    'action': action,
+    'x': x,
+    'y': y,
+    'w': w,
+    'h': h,
+    'colorHex': colorHex,
+  };
+
+  factory GamepadControlItem.fromJson(Map<String, dynamic> j) => GamepadControlItem(
+    id: j['id'] as String? ?? 'btn_${DateTime.now().microsecondsSinceEpoch}',
+    kind: j['kind'] as String? ?? 'button',
+    label: j['label'] as String? ?? 'A',
+    action: j['action'] as String? ?? 'a',
+    x: (j['x'] as num?)?.toDouble() ?? 0.5,
+    y: (j['y'] as num?)?.toDouble() ?? 0.5,
+    w: (j['w'] as num?)?.toDouble() ?? 0.14,
+    h: (j['h'] as num?)?.toDouble() ?? 0.20,
+    colorHex: (j['colorHex'] as num?)?.toInt() ?? 0xFF00E599,
+  );
+
+  static List<GamepadControlItem> defaultsFor(GamepadProfile p, Color playerColor) {
+    final accent = playerColor.toARGB32();
+    if (p.style == GamepadStyle.racing) {
+      return [
+        GamepadControlItem(id: 'brake', kind: 'pedal', label: 'FREIN', action: 'lt', x: 0.14, y: 0.34, w: 0.22, h: 0.52, colorHex: 0xFFF87171),
+        GamepadControlItem(id: 'drift', kind: 'pedal', label: 'DRIFT', action: 'b', x: 0.14, y: 0.78, w: 0.22, h: 0.24, colorHex: 0xFFF59E0B),
+        GamepadControlItem(id: 'wheel', kind: 'wheel', label: 'VOLANT', action: 'wheel', x: 0.50, y: 0.45, w: 0.32, h: 0.64, colorHex: accent),
+        GamepadControlItem(id: 'start', kind: 'button', label: 'MENU', action: 'start', x: 0.50, y: 0.87, w: 0.12, h: 0.13, colorHex: 0xFF94A3B8),
+        GamepadControlItem(id: 'gas', kind: 'pedal', label: 'GAZ', action: 'rt', x: 0.86, y: 0.34, w: 0.22, h: 0.52, colorHex: 0xFF00E599),
+        GamepadControlItem(id: 'nitro', kind: 'pedal', label: 'NITRO', action: 'a', x: 0.86, y: 0.78, w: 0.22, h: 0.24, colorHex: 0xFF38BDF8),
+      ];
+    }
+    final isPs = p.style == GamepadStyle.playstation;
+    final items = <GamepadControlItem>[
+      GamepadControlItem(id: 'stickL', kind: 'stickL', label: isPs ? 'L3' : 'L', action: 'stickL', x: 0.14, y: 0.48, w: 0.22, h: 0.48, colorHex: accent),
+    ];
+    if (p.showDpad) {
+      items.add(GamepadControlItem(id: 'dpad', kind: 'dpad', label: 'D-PAD', action: 'dpad', x: 0.34, y: 0.56, w: 0.18, h: 0.40, colorHex: 0xFF94A3B8));
+    }
+    items.addAll([
+      GamepadControlItem(id: 'back', kind: 'button', label: isPs ? 'SHARE' : 'VIEW', action: 'back', x: 0.50, y: 0.24, w: 0.10, h: 0.13, colorHex: 0xFF94A3B8),
+      GamepadControlItem(id: 'guide', kind: 'button', label: isPs ? 'PS' : 'HOME', action: 'guide', x: 0.50, y: 0.50, w: 0.10, h: 0.13, colorHex: accent),
+      GamepadControlItem(id: 'start', kind: 'button', label: isPs ? 'OPT' : 'MENU', action: 'start', x: 0.50, y: 0.76, w: 0.10, h: 0.13, colorHex: 0xFF94A3B8),
+    ]);
+    if (p.showRightStick) {
+      items.add(GamepadControlItem(id: 'stickR', kind: 'stickR', label: isPs ? 'R3' : 'R', action: 'stickR', x: 0.66, y: 0.56, w: 0.20, h: 0.44, colorHex: accent));
+    }
+    items.add(GamepadControlItem(id: 'cluster', kind: 'cluster', label: 'ABXY', action: 'cluster', x: 0.86, y: 0.48, w: 0.23, h: 0.50, colorHex: accent));
+    return items;
+  }
+}
+
 class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
   final GamepadState _state = GamepadState();
   double _wheelAngle = 0.0;
   StreamSubscription<GyroscopeEvent>? _gyroSub;
   StreamSubscription<AccelerometerEvent>? _accelSub;
+  List<GamepadControlItem> _items = [];
+  bool _editMode = false;
+  String? _selectedId;
+
+  String get _storageKey =>
+      'rm_gamepad_layout_${widget.profile.style.name}_${widget.profile.name}';
 
   @override
   void initState() {
@@ -523,7 +610,41 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
     ]);
+    _items = GamepadControlItem.defaultsFor(widget.profile, widget.playerColor);
+    _loadCustomLayout();
     _syncSensors();
+  }
+
+  Future<void> _loadCustomLayout() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_storageKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final list = (jsonDecode(raw) as List)
+            .map((e) => GamepadControlItem.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+        if (list.isNotEmpty && mounted) {
+          setState(() => _items = list);
+        }
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _saveCustomLayout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _storageKey,
+      jsonEncode(_items.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<void> _resetCustomLayout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_storageKey);
+    setState(() {
+      _items = GamepadControlItem.defaultsFor(widget.profile, widget.playerColor);
+      _selectedId = null;
+    });
   }
 
   void _syncSensors() {
@@ -687,43 +808,89 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                               onChanged: (d) => _setBtn(GamepadBtn.lb, d),
                             ),
                             const Spacer(),
-                            InkWell(
-                              borderRadius: BorderRadius.circular(20),
-                              onTap: _openPauseMenu,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 6,
+                            if (_editMode) ...[
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  minimumSize: const Size(0, 30),
                                 ),
-                                decoration: BoxDecoration(
-                                  color: RootMoteTokens.surfaceRaised,
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: widget.playerColor.withValues(
-                                      alpha: 0.7,
-                                    ),
+                                onPressed: _addNewControlDialog,
+                                icon: const Icon(Icons.add_rounded, size: 15),
+                                label: const Text('Touche', style: TextStyle(fontSize: 11)),
+                              ),
+                              const SizedBox(width: 6),
+                              OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  minimumSize: const Size(0, 30),
+                                ),
+                                onPressed: _resetCustomLayout,
+                                child: const Text('Réinitialiser', style: TextStyle(fontSize: 11)),
+                              ),
+                              const SizedBox(width: 6),
+                              FilledButton.tonal(
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  minimumSize: const Size(0, 30),
+                                ),
+                                onPressed: () async {
+                                  await _saveCustomLayout();
+                                  if (mounted) {
+                                    setState(() {
+                                      _editMode = false;
+                                      _selectedId = null;
+                                    });
+                                  }
+                                },
+                                child: const Text('Sauver', style: TextStyle(fontSize: 11)),
+                              ),
+                            ] else ...[
+                              InkWell(
+                                borderRadius: BorderRadius.circular(20),
+                                onTap: _openPauseMenu,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 6,
                                   ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.menu_rounded,
-                                      size: 15,
-                                      color: widget.playerColor,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '${widget.client.playerName} · ${p.name}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
+                                  decoration: BoxDecoration(
+                                    color: RootMoteTokens.surfaceRaised,
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: widget.playerColor.withValues(
+                                        alpha: 0.7,
                                       ),
                                     ),
-                                  ],
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.menu_rounded,
+                                        size: 15,
+                                        color: widget.playerColor,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '${widget.client.playerName} · ${p.name}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
+                              const SizedBox(width: 6),
+                              IconButton(
+                                tooltip: 'Personnaliser les touches',
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                icon: Icon(Icons.tune_rounded, size: 17, color: widget.playerColor),
+                                onPressed: () => setState(() => _editMode = true),
+                              ),
+                            ],
                             const Spacer(),
                             _ShoulderBtn(
                               label: isPs ? 'R1' : 'RB',
@@ -744,17 +911,15 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
 
                         const SizedBox(height: 6),
 
-                        // Playable Area
+                        // Playable / Customizable Area
                         Expanded(
-                          child: p.style == GamepadStyle.racing
-                              ? _buildRacingFullscreen(h)
-                              : _buildStandardFullscreen(
-                                  isPs: isPs,
-                                  w: w,
-                                  stickSize: stickSize,
-                                  clusterSize: clusterSize,
-                                  dpadSize: dpadSize,
-                                ),
+                          child: LayoutBuilder(
+                            builder: (ctx, playBox) => _buildCustomCanvas(
+                              isPs: isPs,
+                              cw: playBox.maxWidth,
+                              ch: playBox.maxHeight,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -768,168 +933,438 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
     );
   }
 
-  Widget _buildStandardFullscreen({
+  void _triggerAction(String action, bool down) {
+    switch (action) {
+      case 'a':
+        _setBtn(GamepadBtn.a, down);
+      case 'b':
+        _setBtn(GamepadBtn.b, down);
+      case 'x':
+        _setBtn(GamepadBtn.x, down);
+      case 'y':
+        _setBtn(GamepadBtn.y, down);
+      case 'lb':
+        _setBtn(GamepadBtn.lb, down);
+      case 'rb':
+        _setBtn(GamepadBtn.rb, down);
+      case 'start':
+        _setBtn(GamepadBtn.start, down);
+      case 'back':
+        _setBtn(GamepadBtn.back, down);
+      case 'guide':
+        _setBtn(GamepadBtn.guide, down);
+      case 'lt':
+        _state.lt = down ? 255 : 0;
+        if (down && widget.client.hapticsEnabled) HapticFeedback.lightImpact();
+        _emit();
+      case 'rt':
+        _state.rt = down ? 255 : 0;
+        if (down && widget.client.hapticsEnabled) HapticFeedback.lightImpact();
+        _emit();
+    }
+  }
+
+  Widget _buildCustomCanvas({
     required bool isPs,
-    required double w,
-    required double stickSize,
-    required double clusterSize,
-    required double dpadSize,
+    required double cw,
+    required double ch,
   }) {
-    final p = widget.profile;
-
-    return Row(
+    return Stack(
+      clipBehavior: Clip.none,
       children: [
-        // Left Zone: Left Stick + Optional D-Pad side-by-side in landscape!
-        Expanded(
-          flex: 4,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              _RealisticThumbstick(
-                label: isPs ? 'L3' : 'L',
-                size: stickSize,
-                accent: widget.playerColor,
-                onMove: (x, y) {
-                  final sx = applyRadialDeadzone(x * p.sensitivity, p.deadzone);
-                  final sy = applyRadialDeadzone(y * p.sensitivity, p.deadzone);
-                  _state.lx = (sx * 32767).round();
-                  _state.ly = (-sy * 32767).round();
-                  _emit();
-                },
-              ),
-              if (p.showDpad && w > 540)
-                _UnifiedCrossDPad(size: dpadSize, onButton: _setBtn),
-            ],
-          ),
-        ),
-
-        // Center Menu Buttons
-        Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _MiniPill(
-              isPs ? 'SHARE' : 'VIEW',
-              (d) => _setBtn(GamepadBtn.back, d),
-            ),
-            const SizedBox(height: 14),
-            _MiniPill(
-              isPs ? 'PS' : 'HOME',
-              (d) => _setBtn(GamepadBtn.guide, d),
-              accent: widget.playerColor,
-            ),
-            const SizedBox(height: 14),
-            _MiniPill(
-              isPs ? 'OPT' : 'MENU',
-              (d) => _setBtn(GamepadBtn.start, d),
-            ),
-          ],
-        ),
-
-        // Right Zone: Optional Right Stick + Acrylic Face Cluster side-by-side!
-        Expanded(
-          flex: 4,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              if (p.showRightStick && w > 540)
-                _RealisticThumbstick(
-                  label: isPs ? 'R3' : 'R',
-                  size: stickSize * 0.92,
-                  accent: widget.playerColor,
-                  onMove: (x, y) {
-                    final sx = applyRadialDeadzone(
-                      x * p.sensitivity,
-                      p.deadzone,
-                    );
-                    final sy = applyRadialDeadzone(
-                      y * p.sensitivity,
-                      p.deadzone,
-                    );
-                    _state.rx = (sx * 32767).round();
-                    _state.ry = (-sy * 32767).round();
-                    _emit();
-                  },
+        if (_editMode)
+          Positioned(
+            top: 4,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              _AcrylicFaceCluster(
-                isPs: isPs,
-                size: clusterSize,
-                onButton: _setBtn,
+                child: const Text(
+                  'Glissez pour déplacer · Touchez pour modifier/étirer/supprimer',
+                  style: TextStyle(fontSize: 10.5, color: Colors.white70),
+                ),
               ),
-            ],
+            ),
           ),
-        ),
+        for (final item in _items) _buildPositionedItem(item, isPs, cw, ch),
       ],
     );
   }
 
-  Widget _buildRacingFullscreen(double h) {
-    final wheelSize = (h * 0.65).clamp(130.0, 210.0);
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            children: [
-              Expanded(
-                flex: 3,
-                child: _MetalPedal(
-                  label: 'FREIN',
-                  accent: RootMoteTokens.danger,
-                  onChanged: (d) {
-                    _state.lt = d ? 255 : 0;
-                    _emit();
+  Widget _buildPositionedItem(
+    GamepadControlItem item,
+    bool isPs,
+    double cw,
+    double ch,
+  ) {
+    final pxW = (item.w * cw).clamp(44.0, cw * 0.75);
+    final pxH = (item.h * ch).clamp(36.0, ch * 0.92);
+    final left = (item.x * cw - pxW / 2).clamp(0.0, math.max(0.0, cw - pxW));
+    final top = (item.y * ch - pxH / 2).clamp(0.0, math.max(0.0, ch - pxH));
+    final isSelected = _editMode && _selectedId == item.id;
+
+    Widget child = _renderControl(item, isPs, pxW, pxH);
+    if (_editMode) {
+      child = AbsorbPointer(child: child);
+      child = GestureDetector(
+        onTap: () {
+          setState(() => _selectedId = item.id);
+          _openItemInspector(item);
+        },
+        onPanUpdate: (d) {
+          setState(() {
+            _selectedId = item.id;
+            item.x = ((item.x * cw + d.delta.dx) / cw).clamp(0.05, 0.95);
+            item.y = ((item.y * ch + d.delta.dy) / ch).clamp(0.06, 0.94);
+          });
+        },
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: pxW,
+              height: pxH,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isSelected
+                      ? RootMoteTokens.signal
+                      : Colors.white.withValues(alpha: 0.45),
+                  width: isSelected ? 2 : 1,
+                ),
+                color: isSelected
+                    ? RootMoteTokens.signal.withValues(alpha: 0.08)
+                    : Colors.transparent,
+              ),
+              child: child,
+            ),
+            if (isSelected)
+              Positioned(
+                right: -8,
+                bottom: -8,
+                child: GestureDetector(
+                  onPanUpdate: (d) {
+                    setState(() {
+                      item.w = (item.w + d.delta.dx / cw).clamp(0.06, 0.55);
+                      item.h = (item.h + d.delta.dy / ch).clamp(0.08, 0.88);
+                    });
+                  },
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: RootMoteTokens.signal,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.black, width: 1.5),
+                    ),
+                    child: const Icon(
+                      Icons.open_in_full_rounded,
+                      size: 13,
+                      color: Colors.black,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return Positioned(
+      left: left,
+      top: top,
+      width: pxW,
+      height: pxH,
+      child: child,
+    );
+  }
+
+  Widget _renderControl(
+    GamepadControlItem item,
+    bool isPs,
+    double pxW,
+    double pxH,
+  ) {
+    final p = widget.profile;
+    final accent = Color(item.colorHex);
+    final sq = math.min(pxW, pxH);
+
+    switch (item.kind) {
+      case 'stickL':
+        return Center(
+          child: _RealisticThumbstick(
+            label: item.label,
+            size: sq,
+            accent: accent,
+            onMove: (x, y) {
+              final sx = applyRadialDeadzone(x * p.sensitivity, p.deadzone);
+              final sy = applyRadialDeadzone(y * p.sensitivity, p.deadzone);
+              _state.lx = (sx * 32767).round();
+              _state.ly = (-sy * 32767).round();
+              _emit();
+            },
+          ),
+        );
+      case 'stickR':
+        return Center(
+          child: _RealisticThumbstick(
+            label: item.label,
+            size: sq,
+            accent: accent,
+            onMove: (x, y) {
+              final sx = applyRadialDeadzone(x * p.sensitivity, p.deadzone);
+              final sy = applyRadialDeadzone(y * p.sensitivity, p.deadzone);
+              _state.rx = (sx * 32767).round();
+              _state.ry = (-sy * 32767).round();
+              _emit();
+            },
+          ),
+        );
+      case 'dpad':
+        return Center(child: _UnifiedCrossDPad(size: sq, onButton: _setBtn));
+      case 'cluster':
+        return Center(
+          child: _AcrylicFaceCluster(isPs: isPs, size: sq, onButton: _setBtn),
+        );
+      case 'wheel':
+        return Center(
+          child: Transform.rotate(
+            angle: _wheelAngle,
+            child: SizedBox(
+              width: sq,
+              height: sq,
+              child: CustomPaint(painter: _SteeringWheelPainter()),
+            ),
+          ),
+        );
+      case 'pedal':
+        return _MetalPedal(
+          label: item.label,
+          accent: accent,
+          onChanged: (d) => _triggerAction(item.action, d),
+        );
+      default:
+        return _MetalPedal(
+          label: item.label,
+          accent: accent,
+          onChanged: (d) => _triggerAction(item.action, d),
+        );
+    }
+  }
+
+  Future<void> _openItemInspector(GamepadControlItem item) async {
+    final labelCtrl = TextEditingController(text: item.label);
+    var action = item.action;
+    var w = item.w;
+    var h = item.h;
+
+    const actions = [
+      ('a', 'Bouton A / Croix (Nitro)'),
+      ('b', 'Bouton B / Rond (Drift / Frein à main)'),
+      ('x', 'Bouton X / Carré (Tir / Action)'),
+      ('y', 'Bouton Y / Triangle (Changer objet)'),
+      ('rt', 'Gâchette RT / R2 (Gaz)'),
+      ('lt', 'Gâchette LT / L2 (Frein)'),
+      ('lb', 'Bumper LB / L1'),
+      ('rb', 'Bumper RB / R1'),
+      ('start', 'Menu / Start'),
+      ('back', 'View / Back'),
+      ('guide', 'Home / Guide'),
+      ('stickL', 'Stick Gauche'),
+      ('stickR', 'Stick Droit'),
+      ('dpad', 'Croix directionnelle (D-Pad)'),
+      ('cluster', 'Bloc A B X Y'),
+      ('wheel', 'Volant Gyroscopique'),
+    ];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: RootMoteTokens.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setM) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Configurer "${item.label}"',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded, color: RootMoteTokens.danger),
+                      tooltip: 'Supprimer cette touche',
+                      onPressed: () {
+                        setState(() {
+                          _items.removeWhere((e) => e.id == item.id);
+                          _selectedId = null;
+                        });
+                        Navigator.pop(ctx);
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: labelCtrl,
+                  decoration: const InputDecoration(labelText: 'Nom affiché sur la touche'),
+                  onChanged: (v) => setState(() => item.label = v.trim().isEmpty ? item.label : v.trim()),
+                ),
+                const SizedBox(height: 10),
+                if (item.kind == 'button' || item.kind == 'pedal') ...[
+                  DropdownButtonFormField<String>(
+                    value: actions.any((a) => a.$1 == action) ? action : 'a',
+                    decoration: const InputDecoration(labelText: 'Action Xbox / Jeu'),
+                    items: actions
+                        .where((a) => !['stickL', 'stickR', 'dpad', 'cluster', 'wheel'].contains(a.$1))
+                        .map((a) => DropdownMenuItem(value: a.$1, child: Text(a.$2)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setM(() => action = v);
+                      setState(() => item.action = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Text('Largeur (${(w * 100).round()}%)', style: const TextStyle(fontSize: 12)),
+                Slider(
+                  value: w,
+                  min: 0.06,
+                  max: 0.55,
+                  onChanged: (v) {
+                    setM(() => w = v);
+                    setState(() => item.w = v);
                   },
                 ),
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: _MetalPedal(
-                  label: 'FREIN À MAIN',
-                  accent: RootMoteTokens.amber,
-                  onChanged: (d) => _setBtn(GamepadBtn.b, d),
+                Text('Hauteur (${(h * 100).round()}%)', style: const TextStyle(fontSize: 12)),
+                Slider(
+                  value: h,
+                  min: 0.08,
+                  max: 0.88,
+                  onChanged: (v) {
+                    setM(() => h = v);
+                    setState(() => item.h = v);
+                  },
                 ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          flex: 2,
-          child: Center(
-            child: Transform.rotate(
-              angle: _wheelAngle,
-              child: SizedBox(
-                width: wheelSize,
-                height: wheelSize,
-                child: CustomPaint(painter: _SteeringWheelPainter()),
-              ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Appliquer'),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        Expanded(
-          child: Column(
+      ),
+    );
+  }
+
+  Future<void> _addNewControlDialog() async {
+    final labelCtrl = TextEditingController(text: 'TIR');
+    var kind = 'pedal';
+    var action = 'x';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: RootMoteTokens.surface,
+          title: const Text('Ajouter un contrôle'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                flex: 3,
-                child: _MetalPedal(
-                  label: 'GAZ',
-                  accent: RootMoteTokens.signal,
-                  onChanged: (d) {
-                    _state.rt = d ? 255 : 0;
-                    _emit();
+              TextField(
+                controller: labelCtrl,
+                decoration: const InputDecoration(labelText: 'Nom (ex: TIR, NITRO, LB...)'),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                value: kind,
+                decoration: const InputDecoration(labelText: 'Type'),
+                items: const [
+                  DropdownMenuItem(value: 'pedal', child: Text('Bouton / Pédale')),
+                  DropdownMenuItem(value: 'stickL', child: Text('Stick Gauche')),
+                  DropdownMenuItem(value: 'stickR', child: Text('Stick Droit')),
+                  DropdownMenuItem(value: 'dpad', child: Text('D-Pad')),
+                  DropdownMenuItem(value: 'cluster', child: Text('Bloc ABXY')),
+                ],
+                onChanged: (v) {
+                  if (v == null) return;
+                  setD(() => kind = v);
+                },
+              ),
+              if (kind == 'pedal') ...[
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: action,
+                  decoration: const InputDecoration(labelText: 'Action'),
+                  items: const [
+                    DropdownMenuItem(value: 'a', child: Text('A (Nitro)')),
+                    DropdownMenuItem(value: 'b', child: Text('B (Drift)')),
+                    DropdownMenuItem(value: 'x', child: Text('X (Tir)')),
+                    DropdownMenuItem(value: 'y', child: Text('Y (Objet)')),
+                    DropdownMenuItem(value: 'rt', child: Text('RT (Gaz)')),
+                    DropdownMenuItem(value: 'lt', child: Text('LT (Frein)')),
+                    DropdownMenuItem(value: 'lb', child: Text('LB')),
+                    DropdownMenuItem(value: 'rb', child: Text('RB')),
+                    DropdownMenuItem(value: 'start', child: Text('Start / Menu')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setD(() => action = v);
                   },
                 ),
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: _MetalPedal(
-                  label: 'NITRO',
-                  accent: const Color(0xFF38BDF8),
-                  onChanged: (d) => _setBtn(GamepadBtn.a, d),
-                ),
-              ),
+              ],
             ],
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+            FilledButton(
+              onPressed: () {
+                final id = 'custom_${DateTime.now().microsecondsSinceEpoch}';
+                setState(() {
+                  _items.add(
+                    GamepadControlItem(
+                      id: id,
+                      kind: kind,
+                      label: labelCtrl.text.trim().isEmpty ? 'BTN' : labelCtrl.text.trim(),
+                      action: kind == 'pedal' ? action : kind,
+                      x: 0.5,
+                      y: 0.5,
+                      w: kind == 'pedal' ? 0.16 : 0.22,
+                      h: kind == 'pedal' ? 0.22 : 0.44,
+                      colorHex: widget.playerColor.toARGB32(),
+                    ),
+                  );
+                  _selectedId = id;
+                });
+                Navigator.pop(ctx);
+              },
+              child: const Text('Ajouter'),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

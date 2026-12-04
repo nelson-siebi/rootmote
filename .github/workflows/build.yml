@@ -139,8 +139,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v0.2.0 >/dev/null 2>&1; then
-            gh release upload v0.2.0 release_assets/* --clobber
+          if gh release view v0.2.0 -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v0.2.0 release_assets/* --clobber -R "${{ github.repository }}"
           else
-            gh release create v0.2.0 release_assets/* --title "RootMote v0.2.0" --notes "Builds officiels RootMote (Windows offline setup avec ViGEmBus & ADB, Android APK, Linux Server & Cloud Relay)." --latest
+            gh release create v0.2.0 release_assets/* -R "${{ github.repository }}" --target "${{ github.sha }}" --title "RootMote v0.2.0" --notes "Builds officiels RootMote (Windows offline setup avec ViGEmBus & ADB, Android APK, Linux Server & Cloud Relay)." --latest
           fi
