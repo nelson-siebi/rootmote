@@ -350,15 +350,9 @@ pub async fn run_cloud_tunnel(cloud_url: String, token: String, mgr: Arc<CloudMa
                             }
                         }
                         Ok(ev) = rumble_rx.recv() => {
-                            if ev.player_slot == player_slot {
-                                let rumble = Message::Rumble {
-                                    large: ev.large_motor,
-                                    small: ev.small_motor,
-                                }
-                                .encode_framed();
-                                if ws_tx.send(WsMsg::Binary(rumble.to_vec())).await.is_err() {
-                                    break;
-                                }
+                            let rumble = Message::Rumble(ev).encode_framed();
+                            if ws_tx.send(WsMsg::Binary(rumble.to_vec())).await.is_err() {
+                                break;
                             }
                         }
                     }
