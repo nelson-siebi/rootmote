@@ -17,6 +17,9 @@ jobs:
         run: |
           cargo test
           cargo build --release
+      - name: Download ViGEmBus driver for Windows Installer
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" -OutFile "installer\ViGEmBusSetup.exe"
       - name: Build Windows Installer (RootMote-Setup.exe)
         run: |
           if (Get-Command iscc -ErrorAction SilentlyContinue) {

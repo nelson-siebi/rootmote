@@ -35,12 +35,14 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
+Name: "vigembus"; Description: "Installer le pilote ViGEmBus (manettes Xbox J1-J4 pour Blur, FIFA, jeux PC)"; GroupDescription: "Démarrage & Réseau :"; Flags: checkedonce
 Name: "autostart"; Description: "Démarrer RootMote silencieusement à l'ouverture de Windows (recommandé, 0% CPU au repos)"; GroupDescription: "Démarrage & Réseau :"; Flags: checkedonce
 Name: "firewall"; Description: "Autoriser automatiquement RootMote dans le pare-feu Windows (Wi-Fi 1-clic)"; GroupDescription: "Démarrage & Réseau :"; Flags: checkedonce
 Name: "desktopicon"; Description: "Créer un raccourci RootMote sur le Bureau"; GroupDescription: "Raccourcis :"; Flags: checkedonce
 
 [Files]
 Source: "..\server\target\release\rootmote-server.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "ViGEmBusSetup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Tasks: vigembus
 Source: "rootmote.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\scripts\install-windows.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 
@@ -54,5 +56,12 @@ Name: "{autodesktop}\RootMote"; Filename: "{app}\{#MyAppExeName}"; IconFilename:
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "RootMote"; ValueData: """{app}\{#MyAppExeName}"" --silent"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
+Filename: "{tmp}\ViGEmBusSetup.exe"; Parameters: "/passive /norestart"; Flags: waituntilterminated; Tasks: vigembus; Check: not ServiceExists('ViGEmBus')
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""New-NetFirewallRule -DisplayName 'RootMote' -Direction Inbound -Protocol TCP -LocalPort 9876 -Action Allow -ErrorAction SilentlyContinue; New-NetFirewallRule -DisplayName 'RootMote UDP' -Direction Inbound -Protocol UDP -LocalPort 9877-9878 -Action Allow -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; Tasks: firewall
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait postinstall skipifsilent; Description: "Démarrer RootMote et ouvrir l'interface PC"
+
+[Code]
+function ServiceExists(ServiceName: string): Boolean;
+begin
+  Result := RegKeyExists(HKEY_LOCAL_MACHINE, 'SYSTEM\CurrentControlSet\Services\' + ServiceName);
+end;
