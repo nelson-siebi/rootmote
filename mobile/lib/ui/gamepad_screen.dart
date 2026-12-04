@@ -1219,18 +1219,24 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                 ),
                 const SizedBox(height: 10),
                 if (item.kind == 'button' || item.kind == 'pedal') ...[
-                  DropdownButtonFormField<String>(
-                    value: actions.any((a) => a.$1 == action) ? action : 'a',
+                  InputDecorator(
                     decoration: const InputDecoration(labelText: 'Action Xbox / Jeu'),
-                    items: actions
-                        .where((a) => !['stickL', 'stickR', 'dpad', 'cluster', 'wheel'].contains(a.$1))
-                        .map((a) => DropdownMenuItem(value: a.$1, child: Text(a.$2)))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v == null) return;
-                      setM(() => action = v);
-                      setState(() => item.action = v);
-                    },
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        isExpanded: true,
+                        isDense: true,
+                        value: actions.any((a) => a.$1 == action) ? action : 'a',
+                        items: actions
+                            .where((a) => !['stickL', 'stickR', 'dpad', 'cluster', 'wheel'].contains(a.$1))
+                            .map((a) => DropdownMenuItem(value: a.$1, child: Text(a.$2)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setM(() => action = v);
+                          setState(() => item.action = v);
+                        },
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -1288,40 +1294,52 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                 decoration: const InputDecoration(labelText: 'Nom (ex: TIR, NITRO, LB...)'),
               ),
               const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                value: kind,
+              InputDecorator(
                 decoration: const InputDecoration(labelText: 'Type'),
-                items: const [
-                  DropdownMenuItem(value: 'pedal', child: Text('Bouton / Pédale')),
-                  DropdownMenuItem(value: 'stickL', child: Text('Stick Gauche')),
-                  DropdownMenuItem(value: 'stickR', child: Text('Stick Droit')),
-                  DropdownMenuItem(value: 'dpad', child: Text('D-Pad')),
-                  DropdownMenuItem(value: 'cluster', child: Text('Bloc ABXY')),
-                ],
-                onChanged: (v) {
-                  if (v == null) return;
-                  setD(() => kind = v);
-                },
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    isExpanded: true,
+                    isDense: true,
+                    value: kind,
+                    items: const [
+                      DropdownMenuItem(value: 'pedal', child: Text('Bouton / Pédale')),
+                      DropdownMenuItem(value: 'stickL', child: Text('Stick Gauche')),
+                      DropdownMenuItem(value: 'stickR', child: Text('Stick Droit')),
+                      DropdownMenuItem(value: 'dpad', child: Text('D-Pad')),
+                      DropdownMenuItem(value: 'cluster', child: Text('Bloc ABXY')),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setD(() => kind = v);
+                    },
+                  ),
+                ),
               ),
               if (kind == 'pedal') ...[
                 const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  value: action,
+                InputDecorator(
                   decoration: const InputDecoration(labelText: 'Action'),
-                  items: const [
-                    DropdownMenuItem(value: 'a', child: Text('A (Nitro)')),
-                    DropdownMenuItem(value: 'b', child: Text('B (Drift)')),
-                    DropdownMenuItem(value: 'x', child: Text('X (Tir)')),
-                    DropdownMenuItem(value: 'y', child: Text('Y (Objet)')),
-                    DropdownMenuItem(value: 'rt', child: Text('RT (Gaz)')),
-                    DropdownMenuItem(value: 'lt', child: Text('LT (Frein)')),
-                    DropdownMenuItem(value: 'lb', child: Text('LB')),
-                    DropdownMenuItem(value: 'rb', child: Text('RB')),
-                    DropdownMenuItem(value: 'start', child: Text('Start / Menu')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setD(() => action = v);
-                  },
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      isExpanded: true,
+                      isDense: true,
+                      value: action,
+                      items: const [
+                        DropdownMenuItem(value: 'a', child: Text('A (Nitro)')),
+                        DropdownMenuItem(value: 'b', child: Text('B (Drift)')),
+                        DropdownMenuItem(value: 'x', child: Text('X (Tir)')),
+                        DropdownMenuItem(value: 'y', child: Text('Y (Objet)')),
+                        DropdownMenuItem(value: 'rt', child: Text('RT (Gaz)')),
+                        DropdownMenuItem(value: 'lt', child: Text('LT (Frein)')),
+                        DropdownMenuItem(value: 'lb', child: Text('LB')),
+                        DropdownMenuItem(value: 'rb', child: Text('RB')),
+                        DropdownMenuItem(value: 'start', child: Text('Start / Menu')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setD(() => action = v);
+                      },
+                    ),
+                  ),
                 ),
               ],
             ],
