@@ -273,6 +273,11 @@ impl Database {
             ("seo_keywords", "RootMote, remote desktop, gamepad, manette PC, webcam mobile, Nelsius Studio"),
             ("max_tunnels", "100"),
             ("maintenance_mode", "false"),
+            ("app_version", "0.2.0"),
+            ("download_windows_url", "https://github.com/nelson-siebi/rootmote/releases/latest/download/RootMote-Setup.exe"),
+            ("download_android_url", "https://github.com/nelson-siebi/rootmote/releases/latest/download/rootmote-android.apk"),
+            ("download_linux_url", "https://github.com/nelson-siebi/rootmote/releases/latest/download/rootmote-server-linux"),
+            ("download_relay_url", "https://github.com/nelson-siebi/rootmote/releases/latest/download/rootmote-relay-linux"),
         ];
         for (k, v) in defaults {
             conn.execute(
@@ -861,6 +866,42 @@ impl Database {
             params![new_hash, email.trim().to_lowercase()],
         )?;
         Ok(())
+    }
+
+    pub fn update_user_profile(&self, user_id: &str, display_name: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE users SET display_name = ?1 WHERE id = ?2",
+            params![display_name.trim(), user_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_user_payments(&self, user_id: &str) -> Result<Vec<PaymentRecord>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT p.id, p.tx_ref, p.user_id, COALESCE(u.email, ''), p.plan_id, p.amount_xof, p.promo_code, p.status, p.created_at
+             FROM payments p LEFT JOIN users u ON p.user_id = u.id
+             WHERE p.user_id = ?1 ORDER BY p.created_at DESC LIMIT 50",
+        )?;
+        let rows = stmt.query_map(params![user_id], |r| {
+            Ok(PaymentRecord {
+                id: r.get(0)?,
+                tx_ref: r.get(1)?,
+                user_id: r.get(2)?,
+                user_email: r.get(3)?,
+                plan_id: r.get(4)?,
+                amount_xof: r.get(5)?,
+                promo_code: r.get(6)?,
+                status: r.get(7)?,
+                created_at: r.get(8)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
     }
 
     pub fn track_ad_event(&self, id: &str, event: &str) -> Result<()> {

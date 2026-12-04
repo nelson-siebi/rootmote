@@ -174,6 +174,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/public/config", get(public_config))
         .route("/api/public/ads", get(public_ads))
         .route("/api/public/ads/:id/track", post(public_track_ad))
+        .route("/api/downloads", get(public_downloads))
         .route("/api/plans", get(public_plans))
         // Auth
         .route("/api/auth/register", post(register))
@@ -183,6 +184,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/auth/forgot-password", post(forgot_password))
         .route("/api/auth/reset-password", post(reset_password))
         .route("/api/auth/me", get(me))
+        .route("/api/auth/profile", axum::routing::put(update_profile))
+        .route("/api/auth/payments", get(my_payments))
         // User devices
         .route("/api/devices", get(list_devices))
         .route("/api/devices/:id", delete(delete_device))
@@ -313,6 +316,30 @@ async fn public_plans(State(st): State<AppState>) -> Json<Vec<PricingPlan>> {
         .filter(|p| p.active)
         .collect();
     Json(plans)
+}
+
+async fn public_downloads(State(st): State<AppState>) -> Json<serde_json::Value> {
+    let settings = st.db.get_settings().unwrap_or_default();
+    let github_url = settings
+        .get("github_url")
+        .cloned()
+        .unwrap_or_else(|| "https://github.com/nelson-siebi/rootmote".into());
+    let base_dl = format!("{}/releases/latest/download", github_url.trim_end_matches('/'));
+    let get_url = |key: &str, file: &str| {
+        settings
+            .get(key)
+            .filter(|v| !v.trim().is_empty())
+            .cloned()
+            .unwrap_or_else(|| format!("{base_dl}/{file}"))
+    };
+    Json(serde_json::json!({
+        "version": settings.get("app_version").cloned().unwrap_or_else(|| "0.2.0".into()),
+        "windows_url": get_url("download_windows_url", "RootMote-Setup.exe"),
+        "android_url": get_url("download_android_url", "rootmote-android.apk"),
+        "linux_url": get_url("download_linux_url", "rootmote-server-linux"),
+        "relay_url": get_url("download_relay_url", "rootmote-relay-linux"),
+        "releases_url": format!("{}/releases", github_url.trim_end_matches('/'))
+    }))
 }
 
 fn gen_otp_code() -> String {
@@ -521,6 +548,60 @@ async fn reset_password(
 
 async fn me(State(st): State<AppState>, headers: HeaderMap) -> Result<Json<db::UserRecord>, ApiErr> {
     Ok(Json(extract_user(&headers, &st)?))
+}
+
+#[derive(Deserialize)]
+struct UpdateProfileReq {
+    display_name: Option<String>,
+    current_password: Option<String>,
+    new_password: Option<String>,
+}
+
+async fn update_profile(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<UpdateProfileReq>,
+) -> Result<Json<db::UserRecord>, ApiErr> {
+    let user = extract_user(&headers, &st)?;
+    if let Some(name) = req.display_name {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.len() > 60 {
+            return Err(err(StatusCode::BAD_REQUEST, "Nom d'affichage invalide (1-60 caractères)"));
+        }
+        st.db
+            .update_user_profile(&user.id, trimmed)
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+    if let Some(new_pw) = req.new_password {
+        if !new_pw.is_empty() {
+            if new_pw.len() < 6 {
+                return Err(err(StatusCode::BAD_REQUEST, "Nouveau mot de passe < 6 caractères"));
+            }
+            let cur = req.current_password.unwrap_or_default();
+            if !auth::verify_password(&cur, &user.password_hash) {
+                return Err(err(StatusCode::UNAUTHORIZED, "Mot de passe actuel incorrect"));
+            }
+            let hash = auth::hash_password(&new_pw)
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            st.db
+                .update_password(&user.email, &hash)
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        }
+    }
+    let updated = st
+        .db
+        .find_user_by_id(&user.id)
+        .unwrap_or(None)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "Compte introuvable"))?;
+    Ok(Json(updated))
+}
+
+async fn my_payments(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<db::PaymentRecord>>, ApiErr> {
+    let user = extract_user(&headers, &st)?;
+    Ok(Json(st.db.list_user_payments(&user.id).unwrap_or_default()))
 }
 
 async fn list_devices(

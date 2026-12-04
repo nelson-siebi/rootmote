@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RootMote — Console Administration</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@500;600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root, [data-theme="dark"] {
       --bg:#090b0f; --surface:#11151d; --raised:#181e29; --border:#242d3d;
@@ -18,11 +18,11 @@
     }
     * { box-sizing:border-box; margin:0; padding:0; }
     body {
-      font-family:"Inter",-apple-system,BlinkMacSystemFont,sans-serif;
+      font-family:"Manrope",-apple-system,BlinkMacSystemFont,sans-serif;
       background:var(--bg); color:var(--text); min-height:100vh; line-height:1.5;
       transition:background-color .25s ease, color .25s ease;
     }
-    h1, h2, h3, .brand { font-family:"Space Grotesk","Inter",sans-serif; }
+    h1, h2, h3, .brand { font-family:"Bricolage Grotesque","Manrope",sans-serif; }
     .tabular, code { font-family:"JetBrains Mono",monospace; font-variant-numeric:tabular-nums; }
     a { color:var(--signal); text-decoration:none; }
     @keyframes fadeSlide { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
@@ -310,6 +310,14 @@
               <div><label>Limite Tunnels Simultanés (VPS 2Go)</label><input id="s_max_tunnels" type="number" /></div>
               <div><label>Mode Maintenance</label><select id="s_maintenance_mode"><option value="false">Normal (Actif)</option><option value="true">Maintenance</option></select></div>
             </div>
+          </div>
+          <div class="panel">
+            <h2>Téléchargements &amp; Versions OS</h2>
+            <label>Version affichée</label><input id="s_app_version" placeholder="0.2.0" />
+            <label>URL Windows (.exe)</label><input id="s_download_windows_url" />
+            <label>URL Android (.apk)</label><input id="s_download_android_url" />
+            <label>URL Linux Server</label><input id="s_download_linux_url" />
+            <label>URL Cloud Relay Linux</label><input id="s_download_relay_url" />
           </div>
         </div>
         <button class="btn" onclick="saveSettings()">Sauvegarder toute la configuration</button>
