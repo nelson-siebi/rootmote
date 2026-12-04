@@ -566,25 +566,72 @@ class _AccountScreenState extends State<AccountScreen> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 42),
-                    side: const BorderSide(color: RootMoteTokens.border),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: RootMoteTokens.surfaceRaised,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: RootMoteTokens.border),
                   ),
-                  onPressed: () {
-                    final cmd =
-                        'rootmote-server --cloud-url ${cloud.cloudUrl} --cloud-token ${cloud.token}';
-                    Clipboard.setData(ClipboardData(text: cmd));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Commande de liaison PC copiée dans le presse-papiers !',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.cloud_done_rounded,
+                            size: 16,
+                            color: RootMoteTokens.signal,
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            'Lier votre PC par Internet',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Ouvrez RootMote sur votre PC et connectez-vous avec le même email et mot de passe (aucune commande requise). Votre PC apparaîtra ensuite dans l’onglet Appareils.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: RootMoteTokens.textSecondary,
                         ),
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.copy_rounded, size: 17),
-                  label: const Text('Copier la commande de liaison PC'),
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () {
+                            final cmd =
+                                'rootmote-server --cloud-url ${cloud.cloudUrl} --cloud-token ${cloud.token}';
+                            Clipboard.setData(ClipboardData(text: cmd));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Commande CLI avancée copiée !',
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.terminal_rounded, size: 14),
+                          label: const Text(
+                            'Copier commande CLI (avancé)',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 10),
                 if (!cloud.isPro)
