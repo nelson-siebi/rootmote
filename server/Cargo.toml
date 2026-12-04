@@ -27,6 +27,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nokhwa = { version = "0.10", features = ["input-native"] }
+vigem-client = "0.1"
 xcap = "0.0.14"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",

@@ -1,60 +1,14 @@
 #[cfg(target_os = "windows")]
 mod platform {
     use crate::protocol::{gamepad_btn, GamepadState, RumbleEvent};
-    use anyhow::{bail, Result};
-    use std::ffi::c_void;
+    use anyhow::{anyhow, Result};
     use tokio::sync::broadcast;
     use tracing::info;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ,
-        FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-    };
-    use windows_sys::Win32::System::IO::DeviceIoControl;
-
-    // ViGEmBus IOCTL codes (public Nefarius ViGEmBus ABI)
-    const IOCTL_VIGEM_CHECK_VERSION: u32 = 0x002A0004;
-    const IOCTL_XUSB_PLUGIN_TARGET: u32 = 0x002A0008;
-    const IOCTL_XUSB_UNPLUG_TARGET: u32 = 0x002A000C;
-    const IOCTL_XUSB_SUBMIT_REPORT: u32 = 0x002A0010;
-    const VIGEM_COMMON_VERSION: u32 = 0x0001;
-
-    #[repr(C)]
-    struct VigemCheckVersion {
-        size: u32,
-        version: u32,
-    }
-
-    #[repr(C)]
-    struct XusbPluginTarget {
-        size: u32,
-        serial_no: u32,
-        vendor_id: u16,
-        product_id: u16,
-    }
-
-    #[repr(C)]
-    struct XusbUnplugTarget {
-        size: u32,
-        serial_no: u32,
-    }
-
-    #[repr(C)]
-    struct XusbSubmitReport {
-        size: u32,
-        serial_no: u32,
-        buttons: u16,
-        left_trigger: u8,
-        right_trigger: u8,
-        thumb_lx: i16,
-        thumb_ly: i16,
-        thumb_rx: i16,
-        thumb_ry: i16,
-    }
+    use vigem_client::{Client, TargetId, XButtons, XGamepad, Xbox360Wired};
 
     pub struct OsGamepad {
-        handle: HANDLE,
-        serial_no: u32,
+        target: Xbox360Wired<Client>,
+        player_slot: u8,
         _rumble_tx: broadcast::Sender<RumbleEvent>,
     }
 
@@ -62,75 +16,20 @@ mod platform {
 
     impl OsGamepad {
         pub fn new(player_slot: u8, rumble_tx: broadcast::Sender<RumbleEvent>) -> Result<Self> {
-            let path: Vec<u16> = "\\\\.\\ViGEmBus\0".encode_utf16().collect();
-            let handle = unsafe {
-                CreateFileW(
-                    path.as_ptr(),
-                    FILE_GENERIC_READ | FILE_GENERIC_WRITE,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE,
-                    std::ptr::null(),
-                    OPEN_EXISTING,
-                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED,
-                    std::ptr::null_mut(),
-                )
-            };
+            let client = Client::connect()
+                .map_err(|e| anyhow!("ViGEmBus driver non détecté ({e:?}). Installez ViGEmBus."))?;
+            let mut target = Xbox360Wired::new(client, TargetId::XBOX360_WIRED);
+            target
+                .plugin()
+                .map_err(|e| anyhow!("Échec branchement manette J{player_slot}: {e:?}"))?;
+            target
+                .wait_ready()
+                .map_err(|e| anyhow!("Manette J{player_slot} non prête: {e:?}"))?;
 
-            if handle == INVALID_HANDLE_VALUE || handle.is_null() {
-                bail!(
-                    "ViGEmBus driver not detected. Install ViGEmBus from https://github.com/nefarius/ViGEmBus/releases for virtual Xbox 360 gamepad support"
-                );
-            }
-
-            let mut check = VigemCheckVersion {
-                size: std::mem::size_of::<VigemCheckVersion>() as u32,
-                version: VIGEM_COMMON_VERSION,
-            };
-            let mut returned: u32 = 0;
-            let ok = unsafe {
-                DeviceIoControl(
-                    handle,
-                    IOCTL_VIGEM_CHECK_VERSION,
-                    &mut check as *mut _ as *mut c_void,
-                    check.size,
-                    std::ptr::null_mut(),
-                    0,
-                    &mut returned,
-                    std::ptr::null_mut(),
-                )
-            };
-            if ok == 0 {
-                unsafe { CloseHandle(handle) };
-                bail!("ViGEmBus version check failed");
-            }
-
-            let serial_no = (player_slot.max(1)) as u32;
-            let mut plugin = XusbPluginTarget {
-                size: std::mem::size_of::<XusbPluginTarget>() as u32,
-                serial_no,
-                vendor_id: 0x045E,
-                product_id: 0x028E,
-            };
-            let ok = unsafe {
-                DeviceIoControl(
-                    handle,
-                    IOCTL_XUSB_PLUGIN_TARGET,
-                    &mut plugin as *mut _ as *mut c_void,
-                    plugin.size,
-                    std::ptr::null_mut(),
-                    0,
-                    &mut returned,
-                    std::ptr::null_mut(),
-                )
-            };
-            if ok == 0 {
-                unsafe { CloseHandle(handle) };
-                bail!("Failed to plug in virtual Xbox 360 controller for Player {serial_no}");
-            }
-
-            info!("Virtual Xbox 360 Gamepad [Player {serial_no}] active via ViGEmBus");
+            info!("Virtual Xbox 360 Gamepad [Player {player_slot}] active via ViGEmBus (vigem-client)");
             Ok(Self {
-                handle,
-                serial_no,
+                target,
+                player_slot,
                 _rumble_tx: rumble_tx,
             })
         }
@@ -187,10 +86,8 @@ mod platform {
                 xusb_buttons |= 0x8000;
             }
 
-            let mut report = XusbSubmitReport {
-                size: std::mem::size_of::<XusbSubmitReport>() as u32,
-                serial_no: self.serial_no,
-                buttons: xusb_buttons,
+            let report = XGamepad {
+                buttons: XButtons { raw: xusb_buttons },
                 left_trigger: st.lt,
                 right_trigger: st.rt,
                 thumb_lx: st.lx,
@@ -198,43 +95,14 @@ mod platform {
                 thumb_rx: st.rx,
                 thumb_ry: st.ry,
             };
-            let mut returned: u32 = 0;
-            unsafe {
-                DeviceIoControl(
-                    self.handle,
-                    IOCTL_XUSB_SUBMIT_REPORT,
-                    &mut report as *mut _ as *mut c_void,
-                    report.size,
-                    std::ptr::null_mut(),
-                    0,
-                    &mut returned,
-                    std::ptr::null_mut(),
-                );
-            }
+            let _ = self.target.update(&report);
         }
     }
 
     impl Drop for OsGamepad {
         fn drop(&mut self) {
-            let mut unplug = XusbUnplugTarget {
-                size: std::mem::size_of::<XusbUnplugTarget>() as u32,
-                serial_no: self.serial_no,
-            };
-            let mut returned: u32 = 0;
-            unsafe {
-                DeviceIoControl(
-                    self.handle,
-                    IOCTL_XUSB_UNPLUG_TARGET,
-                    &mut unplug as *mut _ as *mut c_void,
-                    unplug.size,
-                    std::ptr::null_mut(),
-                    0,
-                    &mut returned,
-                    std::ptr::null_mut(),
-                );
-                CloseHandle(self.handle);
-            }
-            info!("Virtual Xbox 360 Gamepad [Player {}] unplugged", self.serial_no);
+            let _ = self.target.unplug();
+            info!("Virtual Xbox 360 Gamepad [Player {}] unplugged", self.player_slot);
         }
     }
 }
