@@ -105,9 +105,10 @@
     }
     @media (max-width: 900px) {
       #appView { grid-template-columns:1fr; }
-      aside { height:auto; position:static; border-right:0; border-bottom:1px solid var(--border); }
-      aside nav { flex-direction:row; flex-wrap:wrap; gap:6px; }
-      aside nav a { padding:7px 10px; font-size:12.5px; }
+      aside { height:auto; position:static; border-right:0; border-bottom:1px solid var(--border); padding:14px 12px; }
+      aside nav { flex-direction:row; overflow-x:auto; flex-wrap:nowrap; gap:6px; padding-bottom:4px; }
+      aside nav a { padding:7px 11px; font-size:12.5px; white-space:nowrap; flex-shrink:0; }
+      .aside-foot { flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-top:10px; padding-top:10px; }
       .grid-2, .grid-3 { grid-template-columns:1fr; }
       main { padding:18px 14px; }
     }
