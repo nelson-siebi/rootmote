@@ -476,7 +476,7 @@ async fn billing_checkout(
     let nelsius_res = http
         .post(format!("{api_base}/checkout/initiate"))
         .header("X-Api-Key", api_key.trim())
-        .bearer_auth(secret_key.trim())
+        .header("X-Api-Secret", secret_key.trim())
         .json(&serde_json::json!({
             "amount": final_amount,
             "currency": currency,
@@ -562,6 +562,12 @@ async fn billing_verify(
         .cloned()
         .unwrap_or_default();
 
+    let secret_key = settings
+        .get("nelsius_pay_secret")
+        .filter(|s| !s.trim().is_empty())
+        .cloned()
+        .unwrap_or_else(|| api_key.clone());
+
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()
@@ -570,6 +576,7 @@ async fn billing_verify(
     let resp = http
         .get(format!("{api_base}/payments/{tx_ref}"))
         .header("X-Api-Key", api_key.trim())
+        .header("X-Api-Secret", secret_key.trim())
         .send()
         .await
         .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("Erreur vérification: {e}")))?;
