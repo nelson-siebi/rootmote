@@ -327,7 +327,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Latence ${client.pingMs} ms · ${client.playerName}',
+                        '${switch (client.mode) {
+                          TransportMode.wifi => "Wi-Fi",
+                          TransportMode.usb => "USB",
+                          TransportMode.bluetooth => "Bluetooth",
+                          TransportMode.internet => "Internet Cloud",
+                          TransportMode.none => "Local",
+                        }} · ${client.pingMs} ms · ${client.playerName}',
                         style: RootMoteTokens.tabular.copyWith(
                           fontSize: 12,
                           color: RootMoteTokens.signal,

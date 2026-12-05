@@ -740,7 +740,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 border: Border.all(color: RootMoteTokens.border),
               ),
               child: const Text(
-                'Aucun PC lié. Copiez la commande ci-dessus et lancez-la sur votre PC Windows, Ubuntu ou Kali pour le contrôler depuis Internet.',
+                'Aucun PC lié. Ouvrez simplement l’app RootMote sur votre PC Windows ou Linux et connectez-vous avec le même compte.',
                 style: TextStyle(
                   fontSize: 13,
                   color: RootMoteTokens.textSecondary,
