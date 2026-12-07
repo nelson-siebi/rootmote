@@ -507,7 +507,7 @@ class RootMoteClient extends ChangeNotifier {
       final wsUri = Uri.parse('$wsBase/ws/guest').replace(
         queryParameters: {'target': devId, 'pin': pin.trim()},
       );
-      return _connectWebSocketTunnel(uri: wsUri, serverName: pcName);
+      return await _connectWebSocketTunnel(uri: wsUri, serverName: pcName);
     } catch (e) {
       _error = 'Connexion Internet impossible : vérifiez le code ou l’ID du PC.';
       _connecting = false;

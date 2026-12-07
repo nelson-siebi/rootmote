@@ -1259,10 +1259,10 @@ async fn update_device_access(
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.strip_prefix("Bearer "))
     else {
-        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "Non authentifié"}))).into_response();
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error": "Non authentifié"}))).into_response();
     };
     let Ok(claims) = auth::verify_jwt(token, &st.jwt_secret) else {
-        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "Token invalide"}))).into_response();
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error": "Token invalide"}))).into_response();
     };
     let require_pin = req.require_pin.unwrap_or(true);
     let access_pin = if require_pin {
@@ -1277,7 +1277,7 @@ async fn update_device_access(
         .tunnels
         .update_host_access(&device_id, &claims.sub, access_pin, allow_guest)
         .await;
-    Json(json!({ "ok": true, "live_updated": updated })).into_response()
+    Json(serde_json::json!({ "ok": true, "live_updated": updated })).into_response()
 }
 
 async fn guest_check(
@@ -1287,7 +1287,7 @@ async fn guest_check(
     let target = q.target.unwrap_or_default();
     let pin = q.pin.unwrap_or_default();
     match st.tunnels.find_guest_host(&target, &pin).await {
-        Ok((dev_id, host)) => Json(json!({
+        Ok((dev_id, host)) => Json(serde_json::json!({
             "ok": true,
             "device_id": dev_id,
             "pc_name": host.pc_name,
@@ -1296,7 +1296,7 @@ async fn guest_check(
         .into_response(),
         Err(msg) => (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": msg })),
+            Json(serde_json::json!({ "ok": false, "error": msg })),
         )
             .into_response(),
     }
