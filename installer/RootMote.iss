@@ -64,7 +64,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""$p=[Environment]::GetEnvironmentVariable('Path','User'); if ($p -notlike '*{app}*') {{ [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';')+';{app}').TrimStart(';'), 'User') }"""; Flags: runhidden waituntilterminated
 Filename: "{tmp}\ViGEmBusSetup.exe"; Parameters: "/passive /norestart"; Flags: waituntilterminated; Tasks: vigembus; Check: not ServiceExists('ViGEmBus')
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""New-NetFirewallRule -DisplayName 'RootMote' -Direction Inbound -Protocol TCP -LocalPort 9876 -Action Allow -ErrorAction SilentlyContinue; New-NetFirewallRule -DisplayName 'RootMote UDP' -Direction Inbound -Protocol UDP -LocalPort 9877-9878 -Action Allow -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; Tasks: firewall
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""New-NetFirewallRule -DisplayName 'RootMote' -Direction Inbound -Protocol TCP -LocalPort 9876,9880 -Action Allow -ErrorAction SilentlyContinue; New-NetFirewallRule -DisplayName 'RootMote UDP' -Direction Inbound -Protocol UDP -LocalPort 9877-9878 -Action Allow -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; Tasks: firewall
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait postinstall skipifsilent; Description: "Démarrer RootMote et ouvrir l'interface PC"
 
 [Code]

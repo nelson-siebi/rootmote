@@ -490,15 +490,33 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
         children: [
-          SegmentedButton<_KbTab>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: _KbTab.direct, label: Text('Direct')),
-              ButtonSegment(value: _KbTab.pcPad, label: Text('Pavé PC')),
-              ButtonSegment(value: _KbTab.macros, label: Text('Macros')),
+          Row(
+            children: [
+              Expanded(
+                child: SegmentedButton<_KbTab>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: _KbTab.direct, label: Text('Direct')),
+                    ButtonSegment(value: _KbTab.pcPad, label: Text('Pavé PC')),
+                    ButtonSegment(value: _KbTab.macros, label: Text('Macros')),
+                  ],
+                  selected: {_tab},
+                  onSelectionChanged: (s) => setState(() => _tab = s.first),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                tooltip: 'Clavier Paysage + Souris',
+                icon: const Icon(Icons.screen_rotation_rounded),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => _KeyboardLandscapePage(client: widget.client),
+                    ),
+                  );
+                },
+              ),
             ],
-            selected: {_tab},
-            onSelectionChanged: (s) => setState(() => _tab = s.first),
           ),
           const SizedBox(height: 16),
           Expanded(
@@ -519,9 +537,9 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: RootMoteTokens.surface,
+            color: RootMoteTokens.surfaceOf(context),
             borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-            border: Border.all(color: RootMoteTokens.border),
+            border: Border.all(color: RootMoteTokens.borderOf(context)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -531,11 +549,11 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Utilisez Gboard ou Samsung Keyboard : chaque touche est tapée instantanément sur le PC.',
                 style: TextStyle(
                   fontSize: 13,
-                  color: RootMoteTokens.textSecondary,
+                  color: RootMoteTokens.textSecondaryOf(context),
                   height: 1.4,
                 ),
               ),
@@ -950,6 +968,255 @@ class _ArrowBtn extends StatelessWidget {
         HapticFeedback.lightImpact();
         onTap();
       },
+    );
+  }
+}
+
+/// Fullscreen Landscape Keyboard + Mouse Trackpad (Left/Right Click)
+class _KeyboardLandscapePage extends StatefulWidget {
+  final RootMoteClient client;
+  const _KeyboardLandscapePage({required this.client});
+
+  @override
+  State<_KeyboardLandscapePage> createState() => _KeyboardLandscapePageState();
+}
+
+class _KeyboardLandscapePageState extends State<_KeyboardLandscapePage> {
+  bool _ctrl = false;
+  bool _alt = false;
+  bool _shift = false;
+  bool _azerty = true;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+  }
+
+  @override
+  void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    super.dispose();
+  }
+
+  void _tapKey(int vk) {
+    HapticFeedback.lightImpact();
+    if (_ctrl) widget.client.sendKeyEvent(0x11, true);
+    if (_alt) widget.client.sendKeyEvent(0x12, true);
+    if (_shift) widget.client.sendKeyEvent(0x10, true);
+    widget.client.sendKeyTap(vk);
+    if (_shift) widget.client.sendKeyEvent(0x10, false);
+    if (_alt) widget.client.sendKeyEvent(0x12, false);
+    if (_ctrl) widget.client.sendKeyEvent(0x11, false);
+    if (_ctrl || _alt || _shift) {
+      setState(() {
+        _ctrl = false;
+        _alt = false;
+        _shift = false;
+      });
+    }
+  }
+
+  Widget _k(String label, int vk, {int flex = 1, bool active = false, VoidCallback? onCustom}) {
+    return Expanded(
+      flex: flex,
+      child: Padding(
+        padding: const EdgeInsets.all(2.5),
+        child: Material(
+          color: active
+              ? RootMoteTokens.signalOf(context)
+              : RootMoteTokens.surfaceRaisedOf(context),
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onCustom ?? () => _tapKey(vk),
+            child: Container(
+              alignment: Alignment.center,
+              height: double.infinity,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: active
+                      ? const Color(0xFF042419)
+                      : RootMoteTokens.textPrimaryOf(context),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r2 = _azerty
+        ? [('A', 0x41), ('Z', 0x5A), ('E', 0x45), ('R', 0x52), ('T', 0x54), ('Y', 0x59), ('U', 0x55), ('I', 0x49), ('O', 0x4F), ('P', 0x50)]
+        : [('Q', 0x51), ('W', 0x57), ('E', 0x45), ('R', 0x52), ('T', 0x54), ('Y', 0x59), ('U', 0x55), ('I', 0x49), ('O', 0x4F), ('P', 0x50)];
+    final r3 = _azerty
+        ? [('Q', 0x51), ('S', 0x53), ('D', 0x44), ('F', 0x46), ('G', 0x47), ('H', 0x48), ('J', 0x4A), ('K', 0x4B), ('L', 0x4C), ('M', 0x4D)]
+        : [('A', 0x41), ('S', 0x53), ('D', 0x44), ('F', 0x46), ('G', 0x47), ('H', 0x48), ('J', 0x4A), ('K', 0x4B), ('L', 0x4C)];
+    final r4 = _azerty
+        ? [('W', 0x57), ('X', 0x58), ('C', 0x43), ('V', 0x56), ('B', 0x42), ('N', 0x4E)]
+        : [('Z', 0x5A), ('X', 0x58), ('C', 0x43), ('V', 0x56), ('B', 0x42), ('N', 0x4E), ('M', 0x4D)];
+
+    return Scaffold(
+      backgroundColor: RootMoteTokens.bgOf(context),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              // Left: Large Landscape Keyboard
+              Expanded(
+                flex: 13,
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close_rounded, size: 16),
+                          label: const Text('Quitter', style: TextStyle(fontSize: 12)),
+                        ),
+                        const Spacer(),
+                        ChoiceChip(
+                          label: Text(_azerty ? 'AZERTY' : 'QWERTY', style: const TextStyle(fontSize: 11)),
+                          selected: true,
+                          onSelected: (_) => setState(() => _azerty = !_azerty),
+                        ),
+                      ],
+                    ),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          _k('ESC', 0x1B),
+                          for (var i = 1; i <= 9; i++) _k('$i', 0x30 + i),
+                          _k('0', 0x30),
+                          _k('⌫', 0x08, flex: 2),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          _k('TAB', 0x09),
+                          for (final k in r2) _k(k.$1, k.$2),
+                          _k('⏎', 0x0D, flex: 2),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          _k('SHIFT', 0x10, flex: 2, active: _shift, onCustom: () => setState(() => _shift = !_shift)),
+                          for (final k in r3) _k(k.$1, k.$2),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          _k('CTRL', 0x11, active: _ctrl, onCustom: () => setState(() => _ctrl = !_ctrl)),
+                          _k('ALT', 0x12, active: _alt, onCustom: () => setState(() => _alt = !_alt)),
+                          _k('WIN', 0x5B),
+                          for (final k in r4) _k(k.$1, k.$2),
+                          _k('ESPACE', 0x20, flex: 3),
+                          _k('←', 0x25),
+                          _k('↑', 0x26),
+                          _k('↓', 0x28),
+                          _k('→', 0x27),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              // Right: Mouse Trackpad + Left/Right Click
+              Expanded(
+                flex: 6,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => widget.client.sendMouseClick(MouseBtn.left),
+                        onDoubleTap: () {
+                          widget.client.sendMouseClick(MouseBtn.left);
+                          widget.client.sendMouseClick(MouseBtn.left);
+                        },
+                        onPanUpdate: (d) {
+                          widget.client.sendMouseMove(
+                            (d.delta.dx * 2.1).round(),
+                            (d.delta.dy * 2.1).round(),
+                          );
+                        },
+                        child: Container(
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: RootMoteTokens.surfaceOf(context),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: RootMoteTokens.borderOf(context)),
+                          ),
+                          child: Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.touch_app_rounded, size: 30, color: RootMoteTokens.signalOf(context)),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Pavé Souris',
+                                  style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondaryOf(context)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      height: 48,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.tonal(
+                              style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                              onPressed: () {
+                                HapticFeedback.lightImpact();
+                                widget.client.sendMouseClick(MouseBtn.left);
+                              },
+                              child: const Text('Clic G', style: TextStyle(fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: FilledButton.tonal(
+                              style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                              onPressed: () {
+                                HapticFeedback.lightImpact();
+                                widget.client.sendMouseClick(MouseBtn.right);
+                              },
+                              child: const Text('Clic D', style: TextStyle(fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

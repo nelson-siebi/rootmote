@@ -234,6 +234,35 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.rootmote/keepalive")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "start" -> {
+                        val pcName = call.argument<String>("name") ?: "PC"
+                        try {
+                            val svc = Intent(this, KeepAliveService::class.java).apply {
+                                putExtra("pcName", pcName)
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startForegroundService(svc)
+                            } else {
+                                startService(svc)
+                            }
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+                    "stop" -> {
+                        try {
+                            stopService(Intent(this, KeepAliveService::class.java))
+                        } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, hapticChannelName)
             .setMethodCallHandler { call, result ->
                 if (call.method == "vibrate") {

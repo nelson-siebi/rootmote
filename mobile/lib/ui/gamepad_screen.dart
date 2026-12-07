@@ -47,6 +47,36 @@ class GamepadProfile {
     GamepadStyle.playstation => Icons.gamepad_rounded,
     GamepadStyle.racing => Icons.directions_car_rounded,
   };
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'style': style.name,
+    'sensitivity': sensitivity,
+    'deadzone': deadzone,
+    'scale': scale,
+    'gyroEnabled': gyroEnabled,
+    'gyroMode': gyroMode.name,
+    'showDpad': showDpad,
+    'showRightStick': showRightStick,
+  };
+
+  factory GamepadProfile.fromJson(Map<String, dynamic> j) => GamepadProfile(
+    name: j['name'] as String? ?? 'Profil',
+    style: GamepadStyle.values.firstWhere(
+      (s) => s.name == j['style'],
+      orElse: () => GamepadStyle.xbox,
+    ),
+    sensitivity: (j['sensitivity'] as num?)?.toDouble() ?? 1.0,
+    deadzone: (j['deadzone'] as num?)?.toDouble() ?? 0.08,
+    scale: (j['scale'] as num?)?.toDouble() ?? 1.0,
+    gyroEnabled: j['gyroEnabled'] as bool? ?? false,
+    gyroMode: GyroMode.values.firstWhere(
+      (m) => m.name == j['gyroMode'],
+      orElse: () => GyroMode.rightStick,
+    ),
+    showDpad: j['showDpad'] as bool? ?? true,
+    showRightStick: j['showRightStick'] as bool? ?? true,
+  );
 }
 
 /// Hub Manettes : choisir, créer ou configurer une manette AVANT de jouer en plein écran Paysage.
@@ -59,7 +89,8 @@ class GamepadScreen extends StatefulWidget {
 }
 
 class _GamepadScreenState extends State<GamepadScreen> {
-  final List<GamepadProfile> _profiles = [
+  static const _kProfilesKey = 'rm_gamepad_profiles_v1';
+  List<GamepadProfile> _profiles = [
     GamepadProfile(name: 'Xbox Series', style: GamepadStyle.xbox),
     GamepadProfile(
       name: 'PlayStation DualSense',
@@ -71,6 +102,37 @@ class _GamepadScreenState extends State<GamepadScreen> {
       gyroEnabled: true,
     ),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfiles();
+  }
+
+  Future<void> _loadProfiles() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kProfilesKey);
+      if (raw != null && raw.isNotEmpty) {
+        final list = (jsonDecode(raw) as List)
+            .map((e) => GamepadProfile.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+        if (list.isNotEmpty && mounted) {
+          setState(() => _profiles = list);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveProfiles() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _kProfilesKey,
+        jsonEncode(_profiles.map((p) => p.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
 
   Color _playerColor(int slot) {
     switch (slot) {
@@ -292,17 +354,19 @@ class _GamepadScreenState extends State<GamepadScreen> {
           _profiles.add(draft);
         }
       });
+      await _saveProfiles();
     }
     nameCtrl.dispose();
   }
 
-  Future<void> _launchGamepad(GamepadProfile profile) async {
+  Future<void> _launchGamepad(GamepadProfile profile, {bool editOnOpen = false}) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => _GamepadFullscreenPage(
           client: widget.client,
           profile: profile,
           playerColor: _playerColor(widget.client.playerSlot),
+          editOnOpen: editOnOpen,
         ),
       ),
     );
@@ -434,10 +498,10 @@ class _GamepadScreenState extends State<GamepadScreen> {
                   width: 46,
                   height: 46,
                   decoration: BoxDecoration(
-                    color: RootMoteTokens.surfaceRaised,
+                    color: RootMoteTokens.surfaceRaisedOf(context),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Icon(p.icon, color: RootMoteTokens.signal, size: 24),
+                  child: Icon(p.icon, color: RootMoteTokens.signalOf(context), size: 24),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -454,19 +518,27 @@ class _GamepadScreenState extends State<GamepadScreen> {
                       const SizedBox(height: 3),
                       Text(
                         '${p.styleLabel} · ${p.sensitivity.toStringAsFixed(1)}×${p.gyroEnabled ? " · Gyro" : ""}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: RootMoteTokens.textSecondary,
+                          color: RootMoteTokens.textSecondaryOf(context),
                         ),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Modifier',
-                  icon: const Icon(
+                  tooltip: 'Personnaliser les touches',
+                  icon: Icon(
+                    Icons.dashboard_customize_rounded,
+                    color: RootMoteTokens.signalOf(context),
+                  ),
+                  onPressed: () => _launchGamepad(p, editOnOpen: true),
+                ),
+                IconButton(
+                  tooltip: 'Paramètres du profil',
+                  icon: Icon(
                     Icons.tune_rounded,
-                    color: RootMoteTokens.textSecondary,
+                    color: RootMoteTokens.textSecondaryOf(context),
                   ),
                   onPressed: () => _openProfileEditor(existing: p),
                 ),
@@ -477,7 +549,10 @@ class _GamepadScreenState extends State<GamepadScreen> {
                       Icons.delete_outline_rounded,
                       color: RootMoteTokens.danger,
                     ),
-                    onPressed: () => setState(() => _profiles.removeAt(idx)),
+                    onPressed: () {
+                      setState(() => _profiles.removeAt(idx));
+                      _saveProfiles();
+                    },
                   ),
                 const SizedBox(width: 4),
                 FilledButton.icon(
@@ -499,11 +574,13 @@ class _GamepadFullscreenPage extends StatefulWidget {
   final RootMoteClient client;
   final GamepadProfile profile;
   final Color playerColor;
+  final bool editOnOpen;
 
   const _GamepadFullscreenPage({
     required this.client,
     required this.profile,
     required this.playerColor,
+    this.editOnOpen = false,
   });
 
   @override
@@ -611,6 +688,7 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
       DeviceOrientation.landscapeRight,
     ]);
     _items = GamepadControlItem.defaultsFor(widget.profile, widget.playerColor);
+    _editMode = widget.editOnOpen;
     _loadCustomLayout();
     _syncSensors();
   }
@@ -923,6 +1001,16 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
   }
 
   void _triggerAction(String action, bool down) {
+    if (action.contains('+')) {
+      for (final part in action.split('+')) {
+        _triggerSingleAction(part.trim(), down);
+      }
+    } else {
+      _triggerSingleAction(action, down);
+    }
+  }
+
+  void _triggerSingleAction(String action, bool down) {
     switch (action) {
       case 'a':
         _setBtn(GamepadBtn.a, down);
@@ -1161,6 +1249,10 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
       ('lt', 'Gâchette LT / L2 (Frein)'),
       ('lb', 'Bumper LB / L1'),
       ('rb', 'Bumper RB / R1'),
+      ('rt+b', 'Combo Gaz + Drift (RT + B)'),
+      ('a+b', 'Combo A + B'),
+      ('lb+rb', 'Combo LB + RB'),
+      ('x+y', 'Combo X + Y'),
       ('start', 'Menu / Start'),
       ('back', 'View / Back'),
       ('guide', 'Home / Guide'),
@@ -1198,16 +1290,43 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                       'Configurer "${item.label}"',
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded, color: RootMoteTokens.danger),
-                      tooltip: 'Supprimer cette touche',
-                      onPressed: () {
-                        setState(() {
-                          _items.removeWhere((e) => e.id == item.id);
-                          _selectedId = null;
-                        });
-                        Navigator.pop(ctx);
-                      },
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.copy_rounded),
+                          tooltip: 'Dupliquer',
+                          onPressed: () {
+                            final clone = GamepadControlItem(
+                              id: 'dup_${DateTime.now().microsecondsSinceEpoch}',
+                              kind: item.kind,
+                              label: item.label,
+                              action: item.action,
+                              x: (item.x + 0.08).clamp(0.05, 0.95),
+                              y: (item.y + 0.08).clamp(0.06, 0.94),
+                              w: item.w,
+                              h: item.h,
+                              colorHex: item.colorHex,
+                            );
+                            setState(() {
+                              _items.add(clone);
+                              _selectedId = clone.id;
+                            });
+                            Navigator.pop(ctx);
+                          },
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded, color: RootMoteTokens.danger),
+                          tooltip: 'Supprimer cette touche',
+                          onPressed: () {
+                            setState(() {
+                              _items.removeWhere((e) => e.id == item.id);
+                              _selectedId = null;
+                            });
+                            Navigator.pop(ctx);
+                          },
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1259,6 +1378,40 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                     setM(() => h = v);
                     setState(() => item.h = v);
                   },
+                ),
+                const SizedBox(height: 6),
+                const Text('Couleur', style: TextStyle(fontSize: 12)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    0xFF00E599,
+                    0xFF38BDF8,
+                    0xFFF87171,
+                    0xFFF59E0B,
+                    0xFFA855F7,
+                    0xFF94A3B8,
+                  ].map((hex) {
+                    final sel = item.colorHex == hex;
+                    return GestureDetector(
+                      onTap: () {
+                        setM(() {});
+                        setState(() => item.colorHex = hex);
+                      },
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: Color(hex),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: sel ? Colors.white : Colors.transparent,
+                            width: 2.5,
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(

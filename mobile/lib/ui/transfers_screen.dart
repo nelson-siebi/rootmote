@@ -34,8 +34,9 @@ class _TransfersScreenState extends State<TransfersScreen> {
   Future<void> _pickAndUpload() async {
     final path = await pickLocalFile();
     if (path == null) return;
-    // Send to PC Downloads/RootMote by default via fs.roots lookup
-    String targetDir = 'C:\\Users\\Public\\Downloads';
+
+    String defaultDir = 'C:\\Users\\Public\\Downloads';
+    final rootsList = <Map<String, String>>[];
     final rootsRes = await widget.manager.client.callRpc({'cmd': 'fs.roots'});
     if (rootsRes['ok'] == true) {
       final roots =
@@ -44,16 +45,114 @@ class _TransfersScreenState extends State<TransfersScreen> {
           [];
       for (final r in roots) {
         final m = r as Map<String, dynamic>;
-        final n = (m['name'] ?? '').toString().toLowerCase();
+        final name = (m['name'] ?? '').toString();
+        final p = (m['path'] ?? '').toString();
+        if (p.isNotEmpty) rootsList.add({'name': name, 'path': p});
+        final n = name.toLowerCase();
         if (n.contains('téléchargements') ||
             n.contains('downloads') ||
             n.contains('home')) {
-          targetDir = (m['path'] ?? targetDir).toString();
-          break;
+          defaultDir = p;
         }
       }
     }
-    await widget.manager.startUpload(localPath: path, remoteDir: targetDir);
+
+    if (!mounted) return;
+    final pathCtrl = TextEditingController(text: defaultDir);
+    final chosenDir = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Dossier de destination sur PC'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: pathCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Chemin sur le PC',
+                ),
+              ),
+              if (rootsList.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'Accès rapide :',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: rootsList
+                      .map(
+                        (r) => ActionChip(
+                          label: Text(r['name'] ?? '', style: const TextStyle(fontSize: 11.5)),
+                          onPressed: () => pathCtrl.text = r['path'] ?? defaultDir,
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, pathCtrl.text.trim()),
+            child: const Text('Envoyer ici'),
+          ),
+        ],
+      ),
+    );
+    if (chosenDir == null || chosenDir.isEmpty) return;
+    await widget.manager.startUpload(localPath: path, remoteDir: chosenDir);
+  }
+
+  Future<void> _configureMobileDownloadDir() async {
+    final ctrl = TextEditingController(
+      text: widget.manager.customDownloadDir ?? '/storage/emulated/0/Download/RootMote',
+    );
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Dossier de réception mobile'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: ctrl,
+              decoration: const InputDecoration(
+                labelText: 'Dossier sur le téléphone',
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Laissez vide pour utiliser Download/RootMote par défaut.',
+              style: TextStyle(fontSize: 11.5),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ''),
+            child: const Text('Par défaut'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+    if (saved != null) {
+      await widget.manager.setCustomDownloadDir(saved.isEmpty ? null : saved);
+    }
   }
 
   Future<void> _showTaskDetails(TransferTask t) async {
@@ -173,6 +272,11 @@ class _TransfersScreenState extends State<TransfersScreen> {
       appBar: AppBar(
         title: const Text('Gestionnaire de Transferts'),
         actions: [
+          IconButton(
+            tooltip: 'Dossier de réception mobile',
+            icon: const Icon(Icons.create_new_folder_outlined),
+            onPressed: _configureMobileDownloadDir,
+          ),
           IconButton(
             tooltip: 'Envoyer un fichier au PC',
             icon: const Icon(Icons.upload_file_rounded),

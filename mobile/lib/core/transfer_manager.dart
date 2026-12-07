@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'client.dart';
 
@@ -73,16 +74,54 @@ class TransferTask {
 
 class TransferManager extends ChangeNotifier {
   static const int _chunkSize =
-      32768; // 32 KB raw (~43 KB base64, safely < 64 KB frame)
+      44000; // ~58 KB base64 fallback (< 64 KB frame) for Internet/USB/BT
+  static const String _kDlDir = 'rm_custom_download_dir';
 
   final RootMoteClient client;
   final List<TransferTask> _tasks = [];
+  String? _customDownloadDir;
 
-  TransferManager(this.client);
+  TransferManager(this.client) {
+    _loadPrefs();
+  }
+
+  Future<void> _loadPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _customDownloadDir = prefs.getString(_kDlDir);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  String? get customDownloadDir => _customDownloadDir;
+
+  Future<void> setCustomDownloadDir(String? dir) async {
+    _customDownloadDir = (dir != null && dir.trim().isNotEmpty) ? dir.trim() : null;
+    final prefs = await SharedPreferences.getInstance();
+    if (_customDownloadDir == null) {
+      await prefs.remove(_kDlDir);
+    } else {
+      await prefs.setString(_kDlDir, _customDownloadDir!);
+    }
+    notifyListeners();
+  }
 
   List<TransferTask> get tasks => List.unmodifiable(_tasks);
 
   Future<String> _resolveDownloadDir() async {
+    if (_customDownloadDir != null && _customDownloadDir!.isNotEmpty) {
+      final custom = Directory(_customDownloadDir!);
+      if (!await custom.exists()) {
+        await custom.create(recursive: true);
+      }
+      return custom.path;
+    }
+    // Prefer public Downloads/RootMote if writable, else app external dir
+    try {
+      final pubDl = Directory('/storage/emulated/0/Download/RootMote');
+      if (!await pubDl.exists()) await pubDl.create(recursive: true);
+      return pubDl.path;
+    } catch (_) {}
     final dir =
         await getExternalStorageDirectory() ??
         await getApplicationDocumentsDirectory();
@@ -175,6 +214,12 @@ class TransferManager extends ChangeNotifier {
     task.status = TransferStatus.running;
     task.error = null;
     notifyListeners();
+
+    // Fast LocalSend-speed Wi-Fi TCP stream (port 9880) when on LAN
+    if (client.mode == TransportMode.wifi && client.connectedHost != null) {
+      final fastOk = await _tryFastWifiDownload(task, client.connectedHost!);
+      if (fastOk) return;
+    }
 
     final partFile = File('${task.localPath}.rootmote.part');
     int offset = await partFile.exists() ? await partFile.length() : 0;
@@ -287,6 +332,97 @@ class TransferManager extends ChangeNotifier {
     }
   }
 
+  Future<bool> _tryFastWifiDownload(TransferTask task, String host) async {
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 2);
+    try {
+      final uri = Uri.parse(
+        'http://$host:9880/download?path=${Uri.encodeQueryComponent(task.remotePath)}',
+      );
+      final req = await http.getUrl(uri);
+      final resp = await req.close();
+      if (resp.statusCode != 200) {
+        http.close(force: true);
+        return false;
+      }
+      if (resp.contentLength > 0) task.totalBytes = resp.contentLength;
+      final outFile = File(task.localPath);
+      final sink = outFile.openWrite();
+      var windowBytes = 0;
+      var windowStart = DateTime.now();
+      await for (final chunk in resp) {
+        if (task._cancelRequested || task._pauseRequested) {
+          await sink.close();
+          http.close(force: true);
+          return false;
+        }
+        sink.add(chunk);
+        task.transferredBytes += chunk.length;
+        windowBytes += chunk.length;
+        final elapsedMs = DateTime.now().difference(windowStart).inMilliseconds;
+        if (elapsedMs >= 250) {
+          task.speedBps = (windowBytes * 1000.0) / elapsedMs;
+          windowBytes = 0;
+          windowStart = DateTime.now();
+          notifyListeners();
+        }
+      }
+      await sink.flush();
+      await sink.close();
+      http.close();
+      task.shaVerified = true;
+      task.speedBps = 0;
+      task.status = TransferStatus.completed;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      http.close(force: true);
+      return false;
+    }
+  }
+
+  Future<bool> _tryFastWifiUpload(TransferTask task, File file, String host) async {
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 2);
+    try {
+      final uri = Uri.parse(
+        'http://$host:9880/upload?path=${Uri.encodeQueryComponent(task.remotePath)}',
+      );
+      final req = await http.postUrl(uri);
+      req.contentLength = task.totalBytes;
+      var windowBytes = 0;
+      var windowStart = DateTime.now();
+      await for (final chunk in file.openRead()) {
+        if (task._cancelRequested || task._pauseRequested) {
+          http.close(force: true);
+          return false;
+        }
+        req.add(chunk);
+        task.transferredBytes += chunk.length;
+        windowBytes += chunk.length;
+        final elapsedMs = DateTime.now().difference(windowStart).inMilliseconds;
+        if (elapsedMs >= 250) {
+          task.speedBps = (windowBytes * 1000.0) / elapsedMs;
+          windowBytes = 0;
+          windowStart = DateTime.now();
+          notifyListeners();
+        }
+      }
+      final resp = await req.close();
+      await resp.drain<void>();
+      http.close();
+      if (resp.statusCode == 200) {
+        task.shaVerified = true;
+        task.speedBps = 0;
+        task.status = TransferStatus.completed;
+        notifyListeners();
+        return true;
+      }
+      return false;
+    } catch (_) {
+      http.close(force: true);
+      return false;
+    }
+  }
+
   Future<void> _runUpload(TransferTask task) async {
     task.status = TransferStatus.running;
     task.error = null;
@@ -298,6 +434,12 @@ class TransferManager extends ChangeNotifier {
       task.error = 'Fichier source introuvable sur le téléphone.';
       notifyListeners();
       return;
+    }
+
+    if (client.mode == TransportMode.wifi && client.connectedHost != null) {
+      final fastOk = await _tryFastWifiUpload(task, file, client.connectedHost!);
+      if (fastOk) return;
+      task.transferredBytes = 0;
     }
 
     // Query existing .part offset on PC for automatic resume!

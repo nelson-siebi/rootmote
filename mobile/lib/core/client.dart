@@ -65,6 +65,7 @@ class _LastTarget {
 class RootMoteClient extends ChangeNotifier {
   static const _btChannel = MethodChannel('com.rootmote/bluetooth');
   static const _hapticChannel = MethodChannel('com.rootmote/haptics');
+  static const _keepAliveChannel = MethodChannel('com.rootmote/keepalive');
 
   Socket? _tcp;
   RawDatagramSocket? _udp;
@@ -158,6 +159,7 @@ class RootMoteClient extends ChangeNotifier {
   final Map<int, Completer<Map<String, dynamic>>> _pendingRpc = {};
 
   TransportMode get mode => _mode;
+  String? get connectedHost => _lastTarget?.host;
   bool get isConnected => _connected;
   bool get isConnecting => _connecting;
   String get serverName => _serverName;
@@ -333,6 +335,7 @@ class RootMoteClient extends ChangeNotifier {
       }
 
       _startPingLoop();
+      _keepAliveChannel.invokeMethod('start', {'name': serverName}).catchError((_) {});
       notifyListeners();
       return true;
     } catch (e) {
@@ -489,6 +492,7 @@ class RootMoteClient extends ChangeNotifier {
       _connecting = false;
       _lastPongAt = DateTime.now();
       _startPingLoop();
+      _keepAliveChannel.invokeMethod('start', {'name': serverName}).catchError((_) {});
       notifyListeners();
       return true;
     } catch (e) {
@@ -550,6 +554,7 @@ class RootMoteClient extends ChangeNotifier {
     if (userInitiated) {
       _userDisconnected = true;
       _lastTarget = null;
+      _keepAliveChannel.invokeMethod('stop').catchError((_) {});
     }
     _pingTimer?.cancel();
     _pingTimer = null;

@@ -121,3 +121,135 @@ pub fn start_mdns_advertiser(pc_name: &str, ip: &str, tcp_port: u16, udp_port: u
         }
     }
 }
+
+fn url_decode_lossy(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            ) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+/// High-speed raw TCP/HTTP file transfer server (LocalSend-class throughput on Wi-Fi).
+pub async fn run_fast_file_server(port: u16) -> Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = TcpListener::bind(("0.0.0.0", port)).await?;
+    info!("Fast Wi-Fi file server listening on 0.0.0.0:{port}");
+
+    loop {
+        if let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut hdr_buf = Vec::with_capacity(4096);
+                let mut tmp = [0u8; 2048];
+                let mut hdr_end = None;
+                let mut content_len: usize = 0;
+                loop {
+                    let n = match stream.read(&mut tmp).await {
+                        Ok(n) if n > 0 => n,
+                        _ => return,
+                    };
+                    hdr_buf.extend_from_slice(&tmp[..n]);
+                    if let Some(pos) = hdr_buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        hdr_end = Some(pos + 4);
+                        let hdr_s = String::from_utf8_lossy(&hdr_buf[..pos]);
+                        for line in hdr_s.lines() {
+                            if let Some((k, v)) = line.split_once(':') {
+                                if k.trim().eq_ignore_ascii_case("content-length") {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        break;
+                    }
+                    if hdr_buf.len() > 16384 {
+                        return;
+                    }
+                }
+                let Some(end) = hdr_end else { return; };
+                let hdr_s = String::from_utf8_lossy(&hdr_buf[..end]);
+                let first_line = hdr_s.lines().next().unwrap_or("");
+                let mut parts = first_line.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let uri = parts.next().unwrap_or("/");
+                let query = uri.split('?').nth(1).unwrap_or("");
+                let mut target_path = String::new();
+                for kv in query.split('&') {
+                    if let Some((k, v)) = kv.split_once('=') {
+                        if k == "path" {
+                            target_path = url_decode_lossy(v);
+                        }
+                    }
+                }
+                if target_path.is_empty() {
+                    let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n").await;
+                    return;
+                }
+
+                if method == "GET" && uri.starts_with("/download") {
+                    let Ok(mut f) = tokio::fs::File::open(&target_path).await else {
+                        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await;
+                        return;
+                    };
+                    let size = f.metadata().await.map(|m| m.len()).unwrap_or(0);
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+                    );
+                    if stream.write_all(hdr.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    let _ = tokio::io::copy(&mut f, &mut stream).await;
+                } else if method == "POST" && uri.starts_with("/upload") {
+                    let p = std::path::Path::new(&target_path);
+                    if let Some(parent) = p.parent() {
+                        let _ = tokio::fs::create_dir_all(parent).await;
+                    }
+                    let Ok(mut f) = tokio::fs::File::create(p).await else {
+                        let _ = stream.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 0\r\n\r\n").await;
+                        return;
+                    };
+                    let already = &hdr_buf[end..];
+                    let first_chunk = already.len().min(content_len);
+                    if first_chunk > 0 && f.write_all(&already[..first_chunk]).await.is_err() {
+                        return;
+                    }
+                    let mut remaining = content_len.saturating_sub(first_chunk);
+                    let mut buf = vec![0u8; 65536];
+                    while remaining > 0 {
+                        let to_read = remaining.min(buf.len());
+                        match stream.read(&mut buf[..to_read]).await {
+                            Ok(n) if n > 0 => {
+                                if f.write_all(&buf[..n]).await.is_err() {
+                                    return;
+                                }
+                                remaining -= n;
+                            }
+                            _ => break,
+                        }
+                    }
+                    let _ = f.flush().await;
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                } else {
+                    let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await;
+                }
+                let _ = stream.flush().await;
+            });
+        }
+    }
+}

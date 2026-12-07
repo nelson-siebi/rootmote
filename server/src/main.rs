@@ -165,6 +165,13 @@ async fn main() -> Result<()> {
         }
     });
 
+    // Spawn high-speed Wi-Fi file server (port 9880)
+    tokio::spawn(async move {
+        if let Err(e) = transport::lan::run_fast_file_server(9880).await {
+            tracing::error!("Fast file server error: {e}");
+        }
+    });
+
     // Spawn TCP control server until Ctrl+C
     if !cfg.silent {
         let port = cfg.ui_port;
