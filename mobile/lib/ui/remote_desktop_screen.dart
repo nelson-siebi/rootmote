@@ -98,10 +98,10 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
   }
 
   void _releaseAllModifiers() {
-    if (_ctrlMod) widget.client.sendKey(0x11, false);
-    if (_altMod) widget.client.sendKey(0x12, false);
-    if (_shiftMod) widget.client.sendKey(0x10, false);
-    if (_winMod) widget.client.sendKey(0x5B, false);
+    if (_ctrlMod) widget.client.sendKeyEvent(0x11, false);
+    if (_altMod) widget.client.sendKeyEvent(0x12, false);
+    if (_shiftMod) widget.client.sendKeyEvent(0x10, false);
+    if (_winMod) widget.client.sendKeyEvent(0x5B, false);
     _ctrlMod = false;
     _altMod = false;
     _shiftMod = false;
@@ -194,19 +194,19 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
       switch (mod) {
         case 'ctrl':
           _ctrlMod = !_ctrlMod;
-          widget.client.sendKey(0x11, _ctrlMod);
+          widget.client.sendKeyEvent(0x11, _ctrlMod);
           break;
         case 'alt':
           _altMod = !_altMod;
-          widget.client.sendKey(0x12, _altMod);
+          widget.client.sendKeyEvent(0x12, _altMod);
           break;
         case 'shift':
           _shiftMod = !_shiftMod;
-          widget.client.sendKey(0x10, _shiftMod);
+          widget.client.sendKeyEvent(0x10, _shiftMod);
           break;
         case 'win':
           _winMod = !_winMod;
-          widget.client.sendKey(0x5B, _winMod);
+          widget.client.sendKeyEvent(0x5B, _winMod);
           break;
       }
     });
@@ -223,11 +223,11 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
   void _sendCombo(List<int> mods, int vk) {
     HapticFeedback.lightImpact();
     for (final m in mods) {
-      widget.client.sendKey(m, true);
+      widget.client.sendKeyEvent(m, true);
     }
     widget.client.sendKeyTap(vk);
     for (final m in mods.reversed) {
-      widget.client.sendKey(m, false);
+      widget.client.sendKeyEvent(m, false);
     }
   }
 
@@ -235,7 +235,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
     if (val.length > _prevText.length && val.startsWith(_prevText)) {
       final delta = val.substring(_prevText.length);
       if (delta.isNotEmpty) {
-        widget.client.sendTextInput(delta);
+        widget.client.sendText(delta);
       }
     } else if (val.length < _prevText.length && _prevText.startsWith(val)) {
       final deleted = _prevText.length - val.length;
@@ -247,7 +247,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
         widget.client.sendKeyTap(0x08);
       }
       if (val.isNotEmpty) {
-        widget.client.sendTextInput(val);
+        widget.client.sendText(val);
       }
     }
     _prevText = val;
