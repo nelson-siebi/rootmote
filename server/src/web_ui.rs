@@ -424,7 +424,7 @@ pub async fn run_desktop_ui(
                         .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
                         .await;
                 } else if path.starts_with("/api/cloud/connect") {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(req_body) {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&req_body) {
                         let url = v.get("cloud_url").and_then(|s| s.as_str()).unwrap_or(DEFAULT_CLOUD_URL).to_string();
                         let tok = v.get("token").and_then(|s| s.as_str()).unwrap_or("").to_string();
                         let email = v.get("email").and_then(|s| s.as_str()).map(|s| s.to_string());
@@ -438,7 +438,7 @@ pub async fn run_desktop_ui(
                     cloud.stop_tunnel();
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else if path.starts_with("/api/cloud/auto_accept") {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(req_body) {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&req_body) {
                         let val = v.get("auto_accept").and_then(|b| b.as_bool()).unwrap_or(true);
                         cloud.set_auto_accept(val);
                     }

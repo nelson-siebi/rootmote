@@ -614,7 +614,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       child: !cloud.isLoggedIn
           ? Row(
               children: [
-                const Icon(Icons.cloud_outlined, size: 24, color: RootMoteTokens.sky),
+                const Icon(Icons.cloud_outlined, size: 24, color: Color(0xFF38BDF8)),
                 const SizedBox(width: 12),
                 const Expanded(
                   child: Column(
@@ -642,7 +642,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.public_rounded, size: 16, color: RootMoteTokens.sky),
+                    const Icon(Icons.public_rounded, size: 16, color: Color(0xFF38BDF8)),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -650,7 +650,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         style: const TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color: RootMoteTokens.sky,
+                          color: Color(0xFF38BDF8),
                         ),
                       ),
                     ),

@@ -243,7 +243,7 @@ class _RootMoteHomeState extends State<RootMoteHome>
       ConnectScreen(
         client: _client,
         cloud: _cloud,
-        onOpenAccount: () => setState(() => _index = 5),
+        onOpenAccount: () => setState(() => _tabIndex = 3),
       ),
       ControlHubScreen(client: _client),
       ToolsHubScreen(client: _client, transfers: _transfers),
