@@ -257,6 +257,19 @@ impl Message {
     pub fn encode_framed(&self) -> BytesMut {
         let mut payload = BytesMut::with_capacity(32);
         self.encode_datagram(&mut payload);
+        if payload.len() > u16::MAX as usize {
+            if let Message::RpcRes { req_id, .. } = self {
+                payload.clear();
+                let fallback = Message::RpcRes {
+                    req_id: *req_id,
+                    json: r#"{"ok":false,"error":"Réponse trop volumineuse pour le transport"}"#
+                        .to_string(),
+                };
+                fallback.encode_datagram(&mut payload);
+            } else {
+                payload.truncate(u16::MAX as usize);
+            }
+        }
         let mut frame = BytesMut::with_capacity(2 + payload.len());
         frame.put_u16_le(payload.len() as u16);
         frame.put_slice(&payload);

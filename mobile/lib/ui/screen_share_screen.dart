@@ -87,7 +87,7 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
         'cmd': 'screen.capture',
         'quality': _quality,
         'max_width': _maxWidth,
-      }, timeout: const Duration(seconds: 4));
+      }, timeout: const Duration(seconds: 8));
       if (!mounted) return;
       if (res['ok'] == true) {
         final b64 = ((res['data'] as Map<String, dynamic>)['jpeg_b64'] ?? '')
@@ -103,7 +103,11 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
           () => _pcError = (res['error'] ?? 'Capture indisponible').toString(),
         );
       }
-    } catch (_) {}
+    } catch (e) {
+      if (mounted && _pcFrame == null) {
+        setState(() => _pcError = e.toString());
+      }
+    }
   }
 
   Future<void> _startMobileShare() async {

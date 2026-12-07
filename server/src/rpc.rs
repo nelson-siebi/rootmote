@@ -523,6 +523,63 @@ fn finish_file_upload(dest_path: &str, expected_sha256: Option<&str>) -> Result<
 // --- Phase 4: Bidirectional Screen Sharing & Direct Touch Control ---
 
 #[cfg(target_os = "windows")]
+fn encode_jpeg_under_limit(
+    dyn_img: DynamicImage,
+    max_width: u32,
+    quality: u8,
+    max_bytes: usize,
+    fast_filter: bool,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    let orig_w = dyn_img.width();
+    let orig_h = dyn_img.height();
+    let filter = if fast_filter {
+        image::imageops::FilterType::Nearest
+    } else {
+        image::imageops::FilterType::Triangle
+    };
+
+    let mut target_w = max_width.clamp(320, 1280);
+    let mut jpeg_bytes = Vec::with_capacity(32_768);
+
+    for attempt in 0..4 {
+        let resized = if orig_w > target_w {
+            let ratio = target_w as f32 / orig_w as f32;
+            let target_h = ((orig_h as f32) * ratio).round().max(1.0) as u32;
+            dyn_img.resize_exact(target_w, target_h, filter)
+        } else {
+            dyn_img.clone()
+        };
+
+        let rgb = resized.to_rgb8();
+        let mut q = if attempt == 0 {
+            quality.clamp(25, 80)
+        } else {
+            35
+        };
+
+        loop {
+            jpeg_bytes.clear();
+            let mut cursor = Cursor::new(&mut jpeg_bytes);
+            let mut enc = JpegEncoder::new_with_quality(&mut cursor, q);
+            enc.encode_image(&rgb)
+                .map_err(|e| format!("Encodage JPEG erreur: {e}"))?;
+            if jpeg_bytes.len() <= max_bytes {
+                return Ok((jpeg_bytes, rgb.width(), rgb.height()));
+            }
+            if q <= 20 {
+                break;
+            }
+            q = q.saturating_sub(15).max(20);
+        }
+
+        // Frame still exceeds transport limit; downscale further and retry.
+        target_w = (target_w * 3 / 4).max(320);
+    }
+
+    Ok((jpeg_bytes, target_w, ((orig_h as f32) * (target_w as f32 / orig_w as f32)).round().max(1.0) as u32))
+}
+
+#[cfg(target_os = "windows")]
 fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
     let monitors = xcap::Monitor::all().map_err(|e| format!("Capture écran impossible: {e}"))?;
     let monitor = monitors
@@ -537,38 +594,20 @@ fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
     let orig_w = rgba.width();
     let orig_h = rgba.height();
 
-    let dyn_img = DynamicImage::ImageRgba8(rgba);
-    let target_w = max_width.clamp(360, 1280);
-    let resized = if orig_w > target_w {
-        let ratio = target_w as f32 / orig_w as f32;
-        let target_h = ((orig_h as f32) * ratio).round().max(1.0) as u32;
-        dyn_img.resize_exact(target_w, target_h, image::imageops::FilterType::Nearest)
-    } else {
-        dyn_img
-    };
-
-    let rgb = resized.to_rgb8();
-    let mut q = quality.clamp(25, 80);
-    let mut jpeg_bytes = Vec::with_capacity(32_768);
-
-    // Auto-adapt JPEG quality only if frame exceeds u16 framed transport safety margin
-    loop {
-        jpeg_bytes.clear();
-        let mut cursor = Cursor::new(&mut jpeg_bytes);
-        let mut enc = JpegEncoder::new_with_quality(&mut cursor, q);
-        enc.encode_image(&rgb)
-            .map_err(|e| format!("Encodage JPEG erreur: {e}"))?;
-        if jpeg_bytes.len() <= 56_000 || q <= 25 {
-            break;
-        }
-        q = q.saturating_sub(20).max(25);
-    }
+    // Keep raw JPEG <= 44_000 bytes so Base64 + JSON stays safely under the 65535-byte u16 frame limit.
+    let (jpeg_bytes, stream_w, stream_h) = encode_jpeg_under_limit(
+        DynamicImage::ImageRgba8(rgba),
+        max_width,
+        quality,
+        44_000,
+        true,
+    )?;
 
     Ok(json!({
         "width": orig_w,
         "height": orig_h,
-        "stream_w": rgb.width(),
-        "stream_h": rgb.height(),
+        "stream_w": stream_w,
+        "stream_h": stream_h,
         "jpeg_b64": B64.encode(&jpeg_bytes),
     }))
 }
@@ -603,33 +642,13 @@ fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
     let dyn_img = image::load_from_memory(&raw).map_err(|e| format!("Décodage image: {e}"))?;
     let orig_w = dyn_img.width();
     let orig_h = dyn_img.height();
-    let target_w = max_width.clamp(360, 1280);
-    let resized = if orig_w > target_w {
-        let ratio = target_w as f32 / orig_w as f32;
-        let target_h = ((orig_h as f32) * ratio).round().max(1.0) as u32;
-        dyn_img.resize_exact(target_w, target_h, image::imageops::FilterType::Triangle)
-    } else {
-        dyn_img
-    };
-    let rgb = resized.to_rgb8();
-    let mut q = quality.clamp(25, 85);
-    let mut jpeg_bytes = Vec::new();
-    loop {
-        jpeg_bytes.clear();
-        let mut cursor = Cursor::new(&mut jpeg_bytes);
-        let mut enc = JpegEncoder::new_with_quality(&mut cursor, q);
-        enc.encode_image(&rgb)
-            .map_err(|e| format!("Encodage JPEG erreur: {e}"))?;
-        if jpeg_bytes.len() <= 45_000 || q <= 25 {
-            break;
-        }
-        q = q.saturating_sub(15).max(25);
-    }
+    let (jpeg_bytes, stream_w, stream_h) =
+        encode_jpeg_under_limit(dyn_img, max_width, quality, 44_000, false)?;
     Ok(json!({
         "width": orig_w,
         "height": orig_h,
-        "stream_w": rgb.width(),
-        "stream_h": rgb.height(),
+        "stream_w": stream_w,
+        "stream_h": stream_h,
         "jpeg_b64": B64.encode(&jpeg_bytes),
     }))
 }
