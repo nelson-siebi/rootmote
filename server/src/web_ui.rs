@@ -123,7 +123,10 @@ pub async fn run_desktop_ui(
               <div style="font-weight:700;font-size:13px;">Mise à jour PC disponible</div>
               <div id="pcUpdateSub" style="font-size:12px;color:var(--mut);">Une nouvelle version de RootMote est prête.</div>
             </div>
-            <button id="pcUpdateBtn" class="btn" style="background:var(--sig);color:var(--sig-ink);border:0;" onclick="installPcUpdate()">Installer automatiquement</button>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button id="pcUpdateBtn" class="btn" style="background:var(--sig);color:var(--sig-ink);border:0;" onclick="installPcUpdate()">Installer automatiquement</button>
+              <button class="btn" style="padding:6px 10px;font-size:12px;" onclick="dismissPcUpdate()">Ignorer</button>
+            </div>
           </div>
         </div>
         <div id="pendingBanner" style="display:none;margin-top:14px;padding:12px 14px;border-radius:10px;background:rgba(56,189,248,0.12);border:1px solid #38bdf8;">
@@ -328,16 +331,30 @@ pub async fn run_desktop_ui(
       if (!localR.ok || !remoteR.ok) return;
       const loc = await localR.json();
       const rem = await remoteR.json();
-      if (!rem.setup_updated_at || !loc.exe_modified_ms) return;
+      if (!rem.setup_updated_at) return;
+      if (localStorage.getItem('rm_pc_ack_ts') === rem.setup_updated_at) return;
+      const localMs = loc.build_ms || loc.exe_modified_ms || 0;
+      if (!localMs) return;
       const remoteMs = Date.parse(rem.setup_updated_at);
-      if (remoteMs > loc.exe_modified_ms + 1800000) {{
+      if (remoteMs > localMs + 1800000) {{
+        window._rmPendingSetupTs = rem.setup_updated_at;
         document.getElementById('pcUpdateBanner').style.display = 'block';
         document.getElementById('pcUpdateSub').textContent = 'Version ' + (rem.version || 'nouvelle') + ' prête à être installée en arrière-plan.';
       }}
     }} catch (_) {{}}
   }}
 
+  function dismissPcUpdate() {{
+    if (window._rmPendingSetupTs) {{
+      localStorage.setItem('rm_pc_ack_ts', window._rmPendingSetupTs);
+    }}
+    document.getElementById('pcUpdateBanner').style.display = 'none';
+  }}
+
   async function installPcUpdate() {{
+    if (window._rmPendingSetupTs) {{
+      localStorage.setItem('rm_pc_ack_ts', window._rmPendingSetupTs);
+    }}
     const btn = document.getElementById('pcUpdateBtn');
     btn.disabled = true;
     btn.textContent = 'Téléchargement...';
@@ -548,7 +565,14 @@ pub async fn run_desktop_ui(
                         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                         .map(|d| d.as_millis() as u64)
                         .unwrap_or(0);
-                    let payload = json!({ "exe_modified_ms": exe_ms }).to_string();
+                    let build_ms = option_env!("ROOTMOTE_BUILD_MS")
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .unwrap_or(exe_ms);
+                    let payload = json!({
+                        "build_ms": build_ms,
+                        "exe_modified_ms": exe_ms,
+                    })
+                    .to_string();
                     let resp = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
                         payload.len(),
