@@ -76,8 +76,16 @@ class RootMoteClient extends ChangeNotifier {
   final Map<String, DiscoveredPc> _discovered = {};
   List<DiscoveredPc> get discoveredPcs {
     final now = DateTime.now();
-    _discovered.removeWhere((_, v) => now.difference(v.lastSeen).inSeconds > 8);
-    return _discovered.values.toList();
+    _discovered.removeWhere((_, v) => now.difference(v.lastSeen).inSeconds > 12);
+    final list = _discovered.values.toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return list;
+  }
+
+  Future<void> restartDiscovery() async {
+    _discoverySocket?.close();
+    _discoverySocket = null;
+    await startDiscovery();
   }
 
   /// Starts listening for RootMote PC UDP beacons on port 9878 (1-tap Wi-Fi discovery).

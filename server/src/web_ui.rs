@@ -368,15 +368,56 @@ pub async fn run_desktop_ui(
             let peers = peer_slots.clone();
             let cloud = cloud_mgr.clone();
             tokio::spawn(async move {
-                let mut req_buf = [0u8; 8192];
-                let n = stream.read(&mut req_buf).await.unwrap_or(0);
-                if n == 0 {
+                let mut raw_req = Vec::with_capacity(4096);
+                let mut tmp = [0u8; 4096];
+                let mut hdr_end: Option<usize> = None;
+                let mut content_len: usize = 0;
+                loop {
+                    let n = match tokio::time::timeout(
+                        std::time::Duration::from_millis(800),
+                        stream.read(&mut tmp),
+                    )
+                    .await
+                    {
+                        Ok(Ok(n)) if n > 0 => n,
+                        _ => break,
+                    };
+                    raw_req.extend_from_slice(&tmp[..n]);
+                    if hdr_end.is_none() {
+                        if let Some(pos) = raw_req.windows(4).position(|w| w == b"\r\n\r\n") {
+                            hdr_end = Some(pos + 4);
+                            let hdr_str = String::from_utf8_lossy(&raw_req[..pos]);
+                            for line in hdr_str.lines() {
+                                if let Some((k, v)) = line.split_once(':') {
+                                    if k.trim().eq_ignore_ascii_case("content-length") {
+                                        content_len = v.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(end) = hdr_end {
+                        if raw_req.len() >= end + content_len {
+                            break;
+                        }
+                    }
+                    if raw_req.len() > 65536 {
+                        break;
+                    }
+                }
+                if raw_req.is_empty() {
                     return;
                 }
-                let req_str = String::from_utf8_lossy(&req_buf[..n]);
-                let first_line = req_str.lines().next().unwrap_or("");
+                let split_at = hdr_end.unwrap_or(raw_req.len());
+                let hdr_str = String::from_utf8_lossy(&raw_req[..split_at]);
+                let first_line = hdr_str.lines().next().unwrap_or("");
                 let path = first_line.split_whitespace().nth(1).unwrap_or("/");
-                let req_body = req_str.split("\r\n\r\n").nth(1).unwrap_or("").trim();
+                let req_body_bytes = if raw_req.len() > split_at {
+                    &raw_req[split_at..]
+                } else {
+                    &[]
+                };
+                let req_body = String::from_utf8_lossy(req_body_bytes).trim().to_string();
 
                 if path == "/favicon.ico" {
                     let _ = stream

@@ -240,7 +240,11 @@ class _RootMoteHomeState extends State<RootMoteHome>
       return OnboardingScreen(onComplete: _finishOnboarding);
     }
     final pages = [
-      ConnectScreen(client: _client),
+      ConnectScreen(
+        client: _client,
+        cloud: _cloud,
+        onOpenAccount: () => setState(() => _index = 5),
+      ),
       ControlHubScreen(client: _client),
       ToolsHubScreen(client: _client, transfers: _transfers),
       AccountScreen(

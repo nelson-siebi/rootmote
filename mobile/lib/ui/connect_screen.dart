@@ -1,13 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../core/client.dart';
+import '../core/cloud_service.dart';
 import '../core/protocol.dart';
 import '../core/theme.dart';
 
 class ConnectScreen extends StatefulWidget {
   final RootMoteClient client;
-  const ConnectScreen({super.key, required this.client});
+  final CloudService? cloud;
+  final VoidCallback? onOpenAccount;
+  const ConnectScreen({
+    super.key,
+    required this.client,
+    this.cloud,
+    this.onOpenAccount,
+  });
 
   @override
   State<ConnectScreen> createState() => _ConnectScreenState();
@@ -18,9 +28,28 @@ class _ConnectScreenState extends State<ConnectScreen> {
   final _tcpCtrl = TextEditingController(text: '9876');
   final _udpCtrl = TextEditingController(text: '9877');
   final _pinCtrl = TextEditingController();
+  Timer? _cloudPoll;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.cloud?.addListener(_onCloudChanged);
+    widget.cloud?.fetchDevices();
+    _cloudPoll = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (mounted && !widget.client.isConnected) {
+        widget.cloud?.fetchDevices();
+      }
+    });
+  }
+
+  void _onCloudChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
+    _cloudPoll?.cancel();
+    widget.cloud?.removeListener(_onCloudChanged);
     _ipCtrl.dispose();
     _tcpCtrl.dispose();
     _udpCtrl.dispose();
@@ -222,40 +251,61 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ),
                   const SizedBox(height: 12),
                   if (devices.isEmpty && !loading)
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: widget.client.openBluetoothSettings,
-                        icon: const Icon(
-                          Icons.settings_bluetooth_rounded,
-                          size: 18,
-                        ),
-                        label: const Text('Ouvrir les réglages Bluetooth'),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: RootMoteTokens.surfaceRaised,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Text(
+                        '1. Appairez votre PC dans les réglages Bluetooth.\n2. Lancez RootMote sur le PC.\n3. Revenez ici et appuyez sur Actualiser.',
+                        style: TextStyle(fontSize: 12.5, height: 1.45),
                       ),
                     )
                   else
-                    ...devices.map(
-                      (d) => ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.computer_rounded),
-                        title: Text(d.name),
-                        subtitle: Text(
-                          d.address,
-                          style: RootMoteTokens.tabular.copyWith(fontSize: 12),
-                        ),
-                        trailing: FilledButton.tonal(
-                          onPressed: () {
-                            Navigator.pop(ctx);
-                            widget.client.connectBluetooth(
-                              address: d.address,
-                              name: d.name,
-                              pin: int.tryParse(_pinCtrl.text) ?? 0,
-                            );
-                          },
-                          child: const Text('Connecter'),
-                        ),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 280),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: devices.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (_, i) {
+                          final d = devices[i];
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.computer_rounded),
+                            title: Text(d.name),
+                            subtitle: Text(
+                              d.address,
+                              style: RootMoteTokens.tabular.copyWith(fontSize: 12),
+                            ),
+                            trailing: FilledButton.tonal(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                widget.client.connectBluetooth(
+                                  address: d.address,
+                                  name: d.name,
+                                  pin: int.tryParse(_pinCtrl.text) ?? 0,
+                                );
+                              },
+                              child: const Text('Connecter'),
+                            ),
+                          );
+                        },
                       ),
                     ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: widget.client.openBluetoothSettings,
+                      icon: const Icon(
+                        Icons.settings_bluetooth_rounded,
+                        size: 18,
+                      ),
+                      label: const Text('Ouvrir les réglages Bluetooth'),
+                    ),
+                  ),
                 ],
               ),
             );
@@ -400,59 +450,80 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'PC détecté à proximité',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: RootMoteTokens.signal,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      ...pcs.map(
-                        (pc) => Row(
-                          children: [
-                            const Icon(Icons.computer_rounded, size: 28),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    pc.name,
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  Text(
-                                    pc.ip,
-                                    style: RootMoteTokens.tabular.copyWith(
-                                      fontSize: 12,
-                                      color: RootMoteTokens.textSecondary,
-                                    ),
-                                  ),
-                                ],
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${pcs.length} PC détecté(s) sur votre Wi-Fi',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: RootMoteTokens.signal,
                               ),
                             ),
-                            FilledButton(
-                              onPressed: client.isConnecting
-                                  ? null
-                                  : () => client.connectWifi(
-                                      ip: pc.ip,
-                                      tcpPort: pc.tcpPort,
-                                      udpPort: pc.udpPort,
-                                      pin: pc.pin,
-                                      serverName: pc.name,
+                          ),
+                          IconButton(
+                            tooltip: 'Rafraîchir Wi-Fi',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            onPressed: client.restartDiscovery,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ...pcs.map(
+                        (pc) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.computer_rounded, size: 28),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      pc.name,
+                                      style: const TextStyle(
+                                        fontSize: 15.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
-                              child: const Text('Connecter'),
-                            ),
-                          ],
+                                    Text(
+                                      '${pc.ip}:${pc.tcpPort}',
+                                      style: RootMoteTokens.tabular.copyWith(
+                                        fontSize: 12,
+                                        color: RootMoteTokens.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              FilledButton(
+                                onPressed: client.isConnecting
+                                    ? null
+                                    : () => client.connectWifi(
+                                        ip: pc.ip,
+                                        tcpPort: pc.tcpPort,
+                                        udpPort: pc.udpPort,
+                                        pin: pc.pin,
+                                        serverName: pc.name,
+                                      ),
+                                child: const Text('Connecter'),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
                   ),
           ),
+
+        const SizedBox(height: 16),
+
+        // Cloud / Internet PCs right on the home Devices tab
+        if (!client.isConnected) _buildCloudSection(context),
 
         if (client.error != null) ...[
           const SizedBox(height: 14),
@@ -525,6 +596,142 @@ class _ConnectScreenState extends State<ConnectScreen> {
           ],
         ),
       ],
+    );
+  }
+
+  Widget _buildCloudSection(BuildContext context) {
+    final cloud = widget.cloud;
+    final client = widget.client;
+    if (cloud == null) return const SizedBox.shrink();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: RootMoteTokens.surfaceOf(context),
+        borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+        border: Border.all(color: RootMoteTokens.borderOf(context)),
+      ),
+      child: !cloud.isLoggedIn
+          ? Row(
+              children: [
+                const Icon(Icons.cloud_outlined, size: 24, color: RootMoteTokens.sky),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Piloter par Internet (Cloud)',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        'Connectez votre compte pour retrouver vos PC à distance.',
+                        style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.tonal(
+                  onPressed: widget.onOpenAccount,
+                  child: const Text('Compte'),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.public_rounded, size: 16, color: RootMoteTokens.sky),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Mes PC par Internet (${cloud.devices.length})',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: RootMoteTokens.sky,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Actualiser Cloud',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      onPressed: cloud.fetchDevices,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (cloud.devices.isEmpty)
+                  const Text(
+                    'Aucun PC en ligne sur ce compte. Ouvrez RootMote sur votre PC et connectez-vous dans « Connexion Internet ».',
+                    style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                  )
+                else
+                  ...cloud.devices.map(
+                    (dev) => Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.computer_rounded,
+                            size: 26,
+                            color: dev.online
+                                ? RootMoteTokens.signal
+                                : RootMoteTokens.textMuted,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  dev.name,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  '${dev.os} · ${dev.online ? "En ligne" : "Hors ligne"}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: dev.online
+                                        ? RootMoteTokens.signal
+                                        : RootMoteTokens.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (dev.online)
+                            FilledButton(
+                              onPressed: client.isConnecting
+                                  ? null
+                                  : () => client.connectInternet(
+                                      cloudUrl: cloud.cloudUrl,
+                                      jwtToken: cloud.token!,
+                                      deviceId: dev.id,
+                                      serverName: dev.name,
+                                    ),
+                              child: const Text('Connecter'),
+                            )
+                          else
+                            const Text(
+                              'Hors ligne',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: RootMoteTokens.textMuted,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 }
