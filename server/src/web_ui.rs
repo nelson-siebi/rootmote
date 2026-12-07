@@ -330,7 +330,7 @@ pub async fn run_desktop_ui(
       const rem = await remoteR.json();
       if (!rem.setup_updated_at || !loc.exe_modified_ms) return;
       const remoteMs = Date.parse(rem.setup_updated_at);
-      if (remoteMs > loc.exe_modified_ms + 120000) {{
+      if (remoteMs > loc.exe_modified_ms + 1800000) {{
         document.getElementById('pcUpdateBanner').style.display = 'block';
         document.getElementById('pcUpdateSub').textContent = 'Version ' + (rem.version || 'nouvelle') + ' prête à être installée en arrière-plan.';
       }}

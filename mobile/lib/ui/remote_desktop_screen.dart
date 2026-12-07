@@ -65,6 +65,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
   int _quality = 55;
   int _maxWidth = 960;
   int _targetFps = 18;
+  int _consecutiveFailures = 0;
   String? _error;
 
   int _controlTab = 0; // 0: Souris, 1: Clavier, 2: Actions
@@ -146,15 +147,20 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
               _cursorVisible = data['cursor_visible'] != false;
             }
             _error = null;
+            _consecutiveFailures = 0;
           });
         }
       } else {
-        setState(
-          () => _error = (res['error'] ?? 'Capture indisponible').toString(),
-        );
+        _consecutiveFailures++;
+        if (_consecutiveFailures >= 3 && _pcFrame == null) {
+          setState(
+            () => _error = (res['error'] ?? 'Capture indisponible').toString(),
+          );
+        }
       }
     } catch (e) {
-      if (mounted && _pcFrame == null) {
+      _consecutiveFailures++;
+      if (mounted && _consecutiveFailures >= 3 && _pcFrame == null) {
         setState(() => _error = e.toString());
       }
     }

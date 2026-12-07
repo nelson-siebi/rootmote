@@ -37,6 +37,7 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
   int _targetFps = 24;
   bool _directTouchMode = true;
   bool _landscape = false;
+  int _consecutiveFailures = 0;
   String? _pcError;
 
   bool get _sharingMobile => _bridge.sharingMobileScreen;
@@ -111,15 +112,20 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
               _cursorVisible = data['cursor_visible'] != false;
             }
             _pcError = null;
+            _consecutiveFailures = 0;
           });
         }
       } else {
-        setState(
-          () => _pcError = (res['error'] ?? 'Capture indisponible').toString(),
-        );
+        _consecutiveFailures++;
+        if (_consecutiveFailures >= 3 && _pcFrame == null) {
+          setState(
+            () => _pcError = (res['error'] ?? 'Capture indisponible').toString(),
+          );
+        }
       }
     } catch (e) {
-      if (mounted && _pcFrame == null) {
+      _consecutiveFailures++;
+      if (mounted && _consecutiveFailures >= 3 && _pcFrame == null) {
         setState(() => _pcError = e.toString());
       }
     }

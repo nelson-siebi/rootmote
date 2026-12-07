@@ -29,7 +29,7 @@ mod platform {
                         dx,
                         dy,
                         mouseData: 0,
-                        dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                        dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
                         time: 0,
                         dwExtraInfo: 0,
                     },
