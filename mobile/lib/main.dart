@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/client.dart';
 import 'core/cloud_service.dart';
+import 'core/media_bridge.dart';
 import 'core/theme.dart';
 import 'core/transfer_manager.dart';
 import 'ui/account_screen.dart';
@@ -83,6 +84,7 @@ class _RootMoteHomeState extends State<RootMoteHome>
     WidgetsBinding.instance.addObserver(this);
     _client.addListener(_onUpdate);
     _cloud.addListener(_onUpdate);
+    MobileMediaBridge.instance.attach(_client);
     _client.startDiscovery();
     _initSession();
   }

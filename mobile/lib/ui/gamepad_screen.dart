@@ -105,7 +105,7 @@ class _GamepadScreenState extends State<GamepadScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: RootMoteTokens.surface,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -707,7 +707,7 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: RootMoteTokens.surface,
+          backgroundColor: RootMoteTokens.surfaceOf(context),
           title: Text('${widget.profile.name} · ${widget.client.playerName}'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1174,7 +1174,7 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: RootMoteTokens.surface,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -1284,7 +1284,7 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          backgroundColor: RootMoteTokens.surface,
+          backgroundColor: RootMoteTokens.surfaceOf(context),
           title: const Text('Ajouter un contrôle'),
           content: Column(
             mainAxisSize: MainAxisSize.min,

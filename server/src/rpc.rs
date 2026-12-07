@@ -9,6 +9,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::UNIX_EPOCH;
 use sysinfo::{Disks, System};
@@ -18,6 +19,8 @@ pub struct LiveMediaState {
     pub mobile_screen_jpeg: Arc<RwLock<Vec<u8>>>,
     pub mobile_camera_jpeg: Arc<RwLock<Vec<u8>>>,
     pub pending_mobile_events: Arc<Mutex<Vec<Value>>>,
+    pub requested_mobile_camera: Arc<AtomicBool>,
+    pub requested_mobile_screen: Arc<AtomicBool>,
 }
 
 #[derive(Deserialize)]
@@ -108,6 +111,10 @@ pub fn handle_rpc(
             media,
             req.jpeg_b64.as_deref().unwrap_or(""),
         ),
+        "media.poll_requests" => Ok(json!({
+            "req_camera": media.requested_mobile_camera.load(Ordering::Relaxed),
+            "req_screen": media.requested_mobile_screen.load(Ordering::Relaxed),
+        })),
         "camera.capture_pc" => capture_pc_webcam(
             req.quality.unwrap_or(55),
             req.max_width.unwrap_or(640),
@@ -535,26 +542,26 @@ fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
     let resized = if orig_w > target_w {
         let ratio = target_w as f32 / orig_w as f32;
         let target_h = ((orig_h as f32) * ratio).round().max(1.0) as u32;
-        dyn_img.resize_exact(target_w, target_h, image::imageops::FilterType::Triangle)
+        dyn_img.resize_exact(target_w, target_h, image::imageops::FilterType::Nearest)
     } else {
         dyn_img
     };
 
     let rgb = resized.to_rgb8();
-    let mut q = quality.clamp(25, 85);
-    let mut jpeg_bytes = Vec::new();
+    let mut q = quality.clamp(25, 80);
+    let mut jpeg_bytes = Vec::with_capacity(32_768);
 
-    // Auto-adapt JPEG quality so frame always fits cleanly inside u16 framed transport
+    // Auto-adapt JPEG quality only if frame exceeds u16 framed transport safety margin
     loop {
         jpeg_bytes.clear();
         let mut cursor = Cursor::new(&mut jpeg_bytes);
         let mut enc = JpegEncoder::new_with_quality(&mut cursor, q);
         enc.encode_image(&rgb)
             .map_err(|e| format!("Encodage JPEG erreur: {e}"))?;
-        if jpeg_bytes.len() <= 45_000 || q <= 25 {
+        if jpeg_bytes.len() <= 56_000 || q <= 25 {
             break;
         }
-        q = q.saturating_sub(15).max(25);
+        q = q.saturating_sub(20).max(25);
     }
 
     Ok(json!({

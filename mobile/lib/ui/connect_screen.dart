@@ -92,7 +92,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: RootMoteTokens.surface,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -183,7 +183,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: RootMoteTokens.surface,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -616,17 +616,17 @@ class _ConnectScreenState extends State<ConnectScreen> {
               children: [
                 const Icon(Icons.cloud_outlined, size: 24, color: Color(0xFF38BDF8)),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      const Text(
                         'Piloter par Internet (Cloud)',
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                       ),
                       Text(
                         'Connectez votre compte pour retrouver vos PC à distance.',
-                        style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                        style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondaryOf(context)),
                       ),
                     ],
                   ),
@@ -665,9 +665,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
                 const SizedBox(height: 8),
                 if (cloud.devices.isEmpty)
-                  const Text(
+                  Text(
                     'Aucun PC en ligne sur ce compte. Ouvrez RootMote sur votre PC et connectez-vous dans « Connexion Internet ».',
-                    style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondary),
+                    style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondaryOf(context)),
                   )
                 else
                   ...cloud.devices.map(

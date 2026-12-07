@@ -516,7 +516,7 @@ class _AccountScreenState extends State<AccountScreen> {
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: RootMoteTokens.surface,
+              color: RootMoteTokens.surfaceOf(context),
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
               border: Border.all(
                 color: RootMoteTokens.signal.withValues(alpha: 0.45),
@@ -570,9 +570,9 @@ class _AccountScreenState extends State<AccountScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: RootMoteTokens.surfaceRaised,
+                    color: RootMoteTokens.surfaceRaisedOf(context),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: RootMoteTokens.border),
+                    border: Border.all(color: RootMoteTokens.borderOf(context)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -733,17 +733,17 @@ class _AccountScreenState extends State<AccountScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: RootMoteTokens.surface,
+                color: RootMoteTokens.surfaceOf(context),
                 borderRadius: BorderRadius.circular(
                   RootMoteTokens.radiusControl,
                 ),
-                border: Border.all(color: RootMoteTokens.border),
+                border: Border.all(color: RootMoteTokens.borderOf(context)),
               ),
-              child: const Text(
+              child: Text(
                 'Aucun PC lié. Ouvrez simplement l’app RootMote sur votre PC Windows ou Linux et connectez-vous avec le même compte.',
                 style: TextStyle(
                   fontSize: 13,
-                  color: RootMoteTokens.textSecondary,
+                  color: RootMoteTokens.textSecondaryOf(context),
                   height: 1.4,
                 ),
               ),
@@ -753,14 +753,14 @@ class _AccountScreenState extends State<AccountScreen> {
               (dev) => Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 decoration: BoxDecoration(
-                  color: RootMoteTokens.surface,
+                  color: RootMoteTokens.surfaceOf(context),
                   borderRadius: BorderRadius.circular(
                     RootMoteTokens.radiusControl,
                   ),
                   border: Border.all(
                     color: dev.online
                         ? RootMoteTokens.signal.withValues(alpha: 0.5)
-                        : RootMoteTokens.border,
+                        : RootMoteTokens.borderOf(context),
                   ),
                 ),
                 child: ListTile(

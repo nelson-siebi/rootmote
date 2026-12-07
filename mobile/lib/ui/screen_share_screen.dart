@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/client.dart';
+import '../core/media_bridge.dart';
 import '../core/theme.dart';
 
 enum _ShareDirection { pcToMobile, mobileToPc }
@@ -18,101 +19,75 @@ class ScreenShareScreen extends StatefulWidget {
 }
 
 class _ScreenShareScreenState extends State<ScreenShareScreen> {
-  static const _screenChannel = MethodChannel('com.rootmote/screen');
+  final _bridge = MobileMediaBridge.instance;
 
   _ShareDirection _dir = _ShareDirection.pcToMobile;
 
   // PC -> Mobile state
   Uint8List? _pcFrame;
   bool _streamingPc = false;
-  bool _fetchingFrame = false;
   int _quality = 55;
-  int _maxWidth = 800;
-  int _targetFps = 10;
+  int _maxWidth = 960;
+  int _targetFps = 24;
   bool _directTouchMode = true;
   bool _landscape = false;
   String? _pcError;
-  Timer? _pcTimer;
 
-  // Mobile -> PC state
-  bool _sharingMobile = false;
-  bool _sendingMobileFrame = false;
-  int _mobileFramesSent = 0;
-  String _lastPcAction = '';
+  bool get _sharingMobile => _bridge.sharingMobileScreen;
+  int get _mobileFramesSent => _bridge.mobileScreenFramesSent;
+  String get _lastPcAction => _bridge.lastPcAction;
 
   @override
   void initState() {
     super.initState();
-    _screenChannel.setMethodCallHandler(_handleScreenMethod);
+    _bridge.addListener(_onBridgeUpdate);
     _startPcStream();
+  }
+
+  void _onBridgeUpdate() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    _pcTimer?.cancel();
-    _stopMobileShare();
+    _streamingPc = false;
+    _bridge.removeListener(_onBridgeUpdate);
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     super.dispose();
   }
 
-  Future<dynamic> _handleScreenMethod(MethodCall call) async {
-    if (call.method == 'onFrame' && _sharingMobile && !_sendingMobileFrame) {
-      final bytes = call.arguments as Uint8List?;
-      if (bytes == null || bytes.isEmpty) return;
-      _sendingMobileFrame = true;
-      try {
-        final res = await widget.client.callRpc({
-          'cmd': 'screen.push_mobile_frame',
-          'jpeg_b64': base64Encode(bytes),
-        }, timeout: const Duration(seconds: 4));
-        if (mounted && res['ok'] == true) {
-          final events =
-              ((res['data'] as Map<String, dynamic>)['events']
-                  as List<dynamic>?) ??
-              [];
-          setState(() {
-            _mobileFramesSent++;
-            if (events.isNotEmpty) {
-              final ev = events.last as Map<String, dynamic>;
-              _lastPcAction =
-                  'Action PC : ${ev['kind']} (${ev['nx']}, ${ev['ny']})';
-            }
-          });
-        }
-      } finally {
-        _sendingMobileFrame = false;
-      }
-    }
-  }
-
   void _startPcStream() {
-    _pcTimer?.cancel();
+    if (_streamingPc) return;
     _streamingPc = true;
-    final intervalMs = (1000 / _targetFps).round().clamp(50, 500);
-    _pcTimer = Timer.periodic(Duration(milliseconds: intervalMs), (_) {
-      if (_dir == _ShareDirection.pcToMobile &&
-          _streamingPc &&
-          !_fetchingFrame) {
-        _fetchPcFrame();
-      }
-    });
+    _pumpPcFrames();
   }
 
   void _stopPcStream() {
     _streamingPc = false;
-    _pcTimer?.cancel();
-    _pcTimer = null;
+  }
+
+  Future<void> _pumpPcFrames() async {
+    while (mounted && _streamingPc) {
+      if (_dir == _ShareDirection.pcToMobile && widget.client.isConnected) {
+        final sw = Stopwatch()..start();
+        await _fetchPcFrame();
+        final minFrameMs = (1000 / _targetFps).round().clamp(16, 250);
+        final waitMs = (minFrameMs - sw.elapsedMilliseconds).clamp(8, 250);
+        await Future.delayed(Duration(milliseconds: waitMs));
+      } else {
+        await Future.delayed(const Duration(milliseconds: 120));
+      }
+    }
   }
 
   Future<void> _fetchPcFrame() async {
     if (!widget.client.isConnected) return;
-    _fetchingFrame = true;
     try {
       final res = await widget.client.callRpc({
         'cmd': 'screen.capture',
         'quality': _quality,
         'max_width': _maxWidth,
-      }, timeout: const Duration(seconds: 5));
+      }, timeout: const Duration(seconds: 4));
       if (!mounted) return;
       if (res['ok'] == true) {
         final b64 = ((res['data'] as Map<String, dynamic>)['jpeg_b64'] ?? '')
@@ -128,19 +103,12 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
           () => _pcError = (res['error'] ?? 'Capture indisponible').toString(),
         );
       }
-    } finally {
-      _fetchingFrame = false;
-    }
+    } catch (_) {}
   }
 
   Future<void> _startMobileShare() async {
-    final ok = await _screenChannel.invokeMethod<bool>('start');
-    if (ok == true && mounted) {
-      setState(() {
-        _sharingMobile = true;
-        _mobileFramesSent = 0;
-      });
-    } else if (mounted) {
+    final ok = await _bridge.startMobileScreen();
+    if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Autorisation de capture d’écran refusée.'),
@@ -150,12 +118,7 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
   }
 
   Future<void> _stopMobileShare() async {
-    if (!_sharingMobile) return;
-    _sharingMobile = false;
-    try {
-      await _screenChannel.invokeMethod('stop');
-    } catch (_) {}
-    if (mounted) setState(() {});
+    await _bridge.stopMobileScreen();
   }
 
   void _toggleOrientation() {
@@ -185,7 +148,7 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
   void _openSettingsSheet() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: RootMoteTokens.surface,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -531,12 +494,12 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: RootMoteTokens.surface,
+            color: RootMoteTokens.surfaceOf(context),
             borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
             border: Border.all(
               color: _sharingMobile
                   ? RootMoteTokens.signal.withValues(alpha: 0.6)
-                  : RootMoteTokens.border,
+                  : RootMoteTokens.borderOf(context),
             ),
           ),
           child: Column(

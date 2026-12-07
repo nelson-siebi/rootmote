@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../core/client.dart';
+import '../core/media_bridge.dart';
 import '../core/theme.dart';
 
 enum _CamDirection { mobileToPc, pcToMobile }
@@ -19,17 +19,9 @@ class CameraScreen extends StatefulWidget {
 }
 
 class _CameraScreenState extends State<CameraScreen> {
-  static const _camChannel = MethodChannel('com.rootmote/camera');
+  final _bridge = MobileMediaBridge.instance;
 
   _CamDirection _dir = _CamDirection.mobileToPc;
-
-  // Mobile -> PC
-  bool _streamingMobile = false;
-  bool _sendingMobile = false;
-  bool _frontCam = false;
-  bool _torchOn = false;
-  Uint8List? _localPreview;
-  int _framesSent = 0;
 
   // PC -> Mobile
   Uint8List? _pcCamFrame;
@@ -38,94 +30,45 @@ class _CameraScreenState extends State<CameraScreen> {
   String? _pcError;
   Timer? _pcTimer;
 
+  bool get _streamingMobile => _bridge.streamingMobileCamera;
+  bool get _frontCam => _bridge.frontCam;
+  bool get _torchOn => _bridge.torchOn;
+  Uint8List? get _localPreview => _bridge.localCameraPreview;
+  int get _framesSent => _bridge.mobileCameraFramesSent;
+
   @override
   void initState() {
     super.initState();
-    _camChannel.setMethodCallHandler(_handleCamMethod);
+    _bridge.addListener(_onBridgeUpdate);
+  }
+
+  void _onBridgeUpdate() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _pcTimer?.cancel();
-    _stopMobileCamera();
+    _bridge.removeListener(_onBridgeUpdate);
     super.dispose();
   }
 
-  Future<dynamic> _handleCamMethod(MethodCall call) async {
-    if (call.method == 'onFrame' && _streamingMobile) {
-      final bytes = call.arguments as Uint8List?;
-      if (bytes == null || bytes.isEmpty) return;
-      if (mounted) {
-        setState(() => _localPreview = bytes);
-      }
-      if (_sendingMobile || !widget.client.isConnected) return;
-      _sendingMobile = true;
-      try {
-        final res = await widget.client.callRpc({
-          'cmd': 'camera.push_mobile_frame',
-          'jpeg_b64': base64Encode(bytes),
-        }, timeout: const Duration(seconds: 4));
-        if (mounted && res['ok'] == true) {
-          setState(() => _framesSent++);
-        }
-      } finally {
-        _sendingMobile = false;
-      }
-    }
-  }
-
   Future<void> _startMobileCamera() async {
-    final granted = await widget.client.requestCameraPermission();
-    if (!granted) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Autorisez la caméra puis réessayez.')),
-        );
-      }
-      return;
-    }
-    final ok = await _camChannel.invokeMethod<bool>('start', {
-      'front': _frontCam,
-      'torch': _torchOn,
-    });
-    if (ok == true && mounted) {
-      setState(() {
-        _streamingMobile = true;
-        _framesSent = 0;
-      });
+    final ok = await _bridge.startMobileCamera();
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Autorisez la caméra puis réessayez.')),
+      );
     }
   }
 
   Future<void> _stopMobileCamera() async {
-    if (!_streamingMobile) return;
-    _streamingMobile = false;
-    try {
-      await _camChannel.invokeMethod('stop');
-    } catch (_) {}
-    if (mounted) setState(() {});
+    await _bridge.stopMobileCamera();
   }
 
-  Future<void> _flipCamera() async {
-    setState(() {
-      _frontCam = !_frontCam;
-      if (_frontCam) _torchOn = false;
-    });
-    if (_streamingMobile) {
-      await _camChannel.invokeMethod('start', {
-        'front': _frontCam,
-        'torch': _torchOn,
-      });
-    }
-  }
+  Future<void> _flipCamera() => _bridge.toggleFrontCam();
 
-  Future<void> _toggleTorch() async {
-    if (_frontCam) return;
-    final next = !_torchOn;
-    setState(() => _torchOn = next);
-    if (_streamingMobile) {
-      await _camChannel.invokeMethod('setTorch', {'torch': next});
-    }
-  }
+  Future<void> _toggleTorch() => _bridge.toggleTorch();
 
   void _startPcCamera() {
     _pcTimer?.cancel();
@@ -256,7 +199,7 @@ class _CameraScreenState extends State<CameraScreen> {
                 border: Border.all(
                   color: _streamingMobile
                       ? RootMoteTokens.signal.withValues(alpha: 0.6)
-                      : RootMoteTokens.border,
+                      : RootMoteTokens.borderOf(context),
                 ),
               ),
               clipBehavior: Clip.antiAlias,
@@ -269,7 +212,7 @@ class _CameraScreenState extends State<CameraScreen> {
                         fit: BoxFit.contain,
                       ),
                     )
-                  : const Center(
+                  : Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -278,12 +221,12 @@ class _CameraScreenState extends State<CameraScreen> {
                             size: 46,
                             color: RootMoteTokens.textMuted,
                           ),
-                          SizedBox(height: 10),
+                          const SizedBox(height: 10),
                           Text(
                             'Utilisez votre téléphone comme webcam HD pour PC / OBS.',
                             style: TextStyle(
                               fontSize: 13,
-                              color: RootMoteTokens.textSecondary,
+                              color: RootMoteTokens.textSecondaryOf(context),
                             ),
                           ),
                         ],
@@ -296,9 +239,9 @@ class _CameraScreenState extends State<CameraScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: RootMoteTokens.surface,
+              color: RootMoteTokens.surfaceOf(context),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: RootMoteTokens.border),
+              border: Border.all(color: RootMoteTokens.borderOf(context)),
             ),
             child: Text(
               _streamingMobile
@@ -345,7 +288,7 @@ class _CameraScreenState extends State<CameraScreen> {
                 borderRadius: BorderRadius.circular(
                   RootMoteTokens.radiusSurface,
                 ),
-                border: Border.all(color: RootMoteTokens.border),
+                border: Border.all(color: RootMoteTokens.borderOf(context)),
               ),
               clipBehavior: Clip.antiAlias,
               child: _pcCamFrame != null
@@ -364,7 +307,7 @@ class _CameraScreenState extends State<CameraScreen> {
                             fontSize: 13,
                             color: _pcError != null
                                 ? RootMoteTokens.danger
-                                : RootMoteTokens.textSecondary,
+                                : RootMoteTokens.textSecondaryOf(context),
                           ),
                         ),
                       ),

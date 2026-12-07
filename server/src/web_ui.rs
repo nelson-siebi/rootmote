@@ -355,6 +355,7 @@ pub async fn run_desktop_ui(
   <div class="bar">
     <a href="/">← Tableau de bord PC</a>
     <span>Flux OBS / VLC (MJPEG) : <code>http://127.0.0.1:9879/api/mobile_camera.mjpeg</code></span>
+    <button onclick="fetch('/api/camera/request?active=0')" style="background:#141820;color:#f87171;border:1px solid #283142;padding:6px 12px;border-radius:8px;cursor:pointer;font-size:12px;">Arrêter caméra</button>
   </div>
   <img src="/api/mobile_camera.mjpeg" alt="En attente de la caméra mobile..." />
 </body></html>"##.to_string();
@@ -469,6 +470,14 @@ pub async fn run_desktop_ui(
                         payload
                     );
                     let _ = stream.write_all(resp.as_bytes()).await;
+                } else if path.starts_with("/api/camera/request") {
+                    let active = !path.contains("active=0");
+                    med.requested_mobile_camera.store(active, Ordering::Relaxed);
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                } else if path.starts_with("/api/mirror/request") {
+                    let active = !path.contains("active=0");
+                    med.requested_mobile_screen.store(active, Ordering::Relaxed);
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else if path.starts_with("/api/mobile_camera.mjpeg") {
                     let hdr = b"HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=rootmote_frame\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
                     if stream.write_all(hdr).await.is_err() {
@@ -524,6 +533,7 @@ pub async fn run_desktop_ui(
                     let page = if path.starts_with("/mirror") {
                         &m_html
                     } else if path.starts_with("/camera") {
+                        med.requested_mobile_camera.store(true, Ordering::Relaxed);
                         &c_html
                     } else {
                         &body
