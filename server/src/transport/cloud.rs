@@ -357,6 +357,7 @@ pub async fn run_cloud_tunnel(cloud_url: String, token: String, mgr: Arc<CloudMa
                 info!("[Cloud] Connected — PC '{}' is now online for Internet remote access", mgr.pc_name);
                 let (mut ws_tx, mut ws_rx) = ws_stream.split();
                 let mut rumble_rx = mgr.state.rumble_tx.subscribe();
+                let (rpc_tx, mut rpc_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(32);
                 let mut player_slot: u8 = 0;
 
                 loop {
@@ -413,13 +414,16 @@ pub async fn run_cloud_tunnel(cloud_url: String, token: String, mgr: Arc<CloudMa
                                         Ok(Message::RpcReq { req_id, json }) => {
                                             let inp = mgr.state.input.clone();
                                             let med = mgr.state.media.clone();
-                                            let res_json = tokio::task::spawn_blocking(move || {
-                                                crate::rpc::handle_rpc(&json, &inp, &med)
-                                            })
-                                            .await
-                                            .unwrap_or_else(|_| r#"{"ok":false,"error":"RPC task failed"}"#.to_string());
-                                            let resp = Message::RpcRes { req_id, json: res_json }.encode_framed();
-                                            let _ = ws_tx.send(WsMsg::Binary(resp.to_vec())).await;
+                                            let tx = rpc_tx.clone();
+                                            tokio::spawn(async move {
+                                                let res_json = tokio::task::spawn_blocking(move || {
+                                                    crate::rpc::handle_rpc(&json, &inp, &med)
+                                                })
+                                                .await
+                                                .unwrap_or_else(|_| r#"{"ok":false,"error":"RPC task failed"}"#.to_string());
+                                                let resp = Message::RpcRes { req_id, json: res_json }.encode_framed();
+                                                let _ = tx.send(resp.to_vec()).await;
+                                            });
                                         }
                                         Ok(msg) => {
                                             if player_slot == 0 {
@@ -439,6 +443,11 @@ pub async fn run_cloud_tunnel(cloud_url: String, token: String, mgr: Arc<CloudMa
                                 Some(Ok(WsMsg::Close(_))) | None => break,
                                 Some(Err(_)) => break,
                                 _ => {}
+                            }
+                        }
+                        Some(resp_bytes) = rpc_rx.recv() => {
+                            if ws_tx.send(WsMsg::Binary(resp_bytes)).await.is_err() {
+                                break;
                             }
                         }
                         Ok(ev) = rumble_rx.recv() => {

@@ -101,6 +101,13 @@ class UpdateService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> openDownloadInBrowser() async {
+    if (_downloadUrl.isEmpty) return;
+    try {
+      await _channel.invokeMethod('openUrl', {'url': _downloadUrl});
+    } catch (_) {}
+  }
+
   Future<bool> downloadAndInstall() async {
     if (_downloading || _downloadUrl.isEmpty) return false;
     _downloading = true;
@@ -108,48 +115,59 @@ class UpdateService extends ChangeNotifier {
     _error = null;
     notifyListeners();
 
-    HttpClient? client;
     try {
       final dir = await getTemporaryDirectory();
       final outFile = File('${dir.path}/rootmote-update.apk');
-      if (await outFile.exists()) await outFile.delete();
 
-      client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
-      final req = await client.getUrl(Uri.parse(_downloadUrl));
-      final resp = await req.close();
-      if (resp.statusCode != 200) {
-        _error = 'Téléchargement échoué (HTTP ${resp.statusCode})';
-        return false;
-      }
+      for (int attempt = 1; attempt <= 2; attempt++) {
+        HttpClient? client;
+        try {
+          if (await outFile.exists()) await outFile.delete();
+          client = HttpClient()
+            ..connectionTimeout = const Duration(seconds: 30);
+          final req = await client.getUrl(Uri.parse(_downloadUrl));
+          final resp = await req.close().timeout(const Duration(seconds: 45));
+          if (resp.statusCode != 200) {
+            throw HttpException('HTTP ${resp.statusCode}');
+          }
 
-      final total = resp.contentLength;
-      int received = 0;
-      final sink = outFile.openWrite();
-      await for (final chunk in resp) {
-        sink.add(chunk);
-        received += chunk.length;
-        if (total > 0) {
-          _progress = (received / total).clamp(0.0, 1.0);
-          notifyListeners();
+          final total = resp.contentLength;
+          int received = 0;
+          final sink = outFile.openWrite();
+          await for (final chunk in resp) {
+            sink.add(chunk);
+            received += chunk.length;
+            if (total > 0) {
+              _progress = (received / total).clamp(0.0, 1.0);
+              notifyListeners();
+            }
+          }
+          await sink.flush();
+          await sink.close();
+          client.close(force: true);
+
+          final ok = await _channel.invokeMethod<bool>('installApk', {
+            'path': outFile.path,
+          });
+          if (ok != true) {
+            _error =
+                'Autorisez l’installation d’applications inconnues pour RootMote.';
+            return false;
+          }
+          return true;
+        } catch (e) {
+          client?.close(force: true);
+          if (attempt < 2) {
+            await Future.delayed(const Duration(milliseconds: 1200));
+            continue;
+          }
+          _error =
+              'Connexion GitHub lente ou bloquée. Utilisez le bouton « Ouvrir dans le navigateur » ci-dessous.';
+          return false;
         }
       }
-      await sink.flush();
-      await sink.close();
-
-      final ok = await _channel.invokeMethod<bool>('installApk', {
-        'path': outFile.path,
-      });
-      if (ok != true) {
-        _error =
-            'Autorisez l’installation d’applications inconnues pour RootMote.';
-        return false;
-      }
-      return true;
-    } catch (e) {
-      _error = 'Erreur mise à jour : $e';
       return false;
     } finally {
-      client?.close(force: true);
       _downloading = false;
       notifyListeners();
     }

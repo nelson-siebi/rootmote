@@ -38,6 +38,7 @@ where
     let mut authenticated = false;
     let mut player_slot: u8 = 0;
     let mut rumble_rx = state.rumble_tx.subscribe();
+    let (rpc_tx, mut rpc_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(32);
     let mut len_buf = [0u8; 2];
 
     info!("[{peer_label}] Client connected");
@@ -117,15 +118,16 @@ where
                                 }
                                 let inp = state.input.clone();
                                 let med = state.media.clone();
-                                let res_json = tokio::task::spawn_blocking(move || {
-                                    crate::rpc::handle_rpc(&json, &inp, &med)
-                                })
-                                .await
-                                .unwrap_or_else(|_| r#"{"ok":false,"error":"RPC task failed"}"#.to_string());
-                                let resp = Message::RpcRes { req_id, json: res_json }.encode_framed();
-                                if stream.write_all(&resp).await.is_err() {
-                                    break;
-                                }
+                                let tx = rpc_tx.clone();
+                                tokio::spawn(async move {
+                                    let res_json = tokio::task::spawn_blocking(move || {
+                                        crate::rpc::handle_rpc(&json, &inp, &med)
+                                    })
+                                    .await
+                                    .unwrap_or_else(|_| r#"{"ok":false,"error":"RPC task failed"}"#.to_string());
+                                    let resp = Message::RpcRes { req_id, json: res_json }.encode_framed();
+                                    let _ = tx.send(resp.to_vec()).await;
+                                });
                             }
                             other => {
                                 if !authenticated {
@@ -139,6 +141,11 @@ where
                         }
                     }
                     Err(_) => break,
+                }
+            }
+            Some(resp_bytes) = rpc_rx.recv() => {
+                if stream.write_all(&resp_bytes).await.is_err() {
+                    break;
                 }
             }
             rumble_res = rumble_rx.recv() => {

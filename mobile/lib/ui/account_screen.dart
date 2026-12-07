@@ -899,6 +899,15 @@ class _AccountScreenState extends State<AccountScreen> {
                         color: RootMoteTokens.danger,
                       ),
                     ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: upd.openDownloadInBrowser,
+                        icon: const Icon(Icons.open_in_browser_rounded, size: 17),
+                        label: const Text('Ouvrir dans le navigateur'),
+                      ),
+                    ),
                   ],
                 ],
               ),

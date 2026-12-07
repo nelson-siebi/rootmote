@@ -82,6 +82,11 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.client.mode == TransportMode.internet) {
+      _quality = 45;
+      _maxWidth = 720;
+      _targetFps = 10;
+    }
     _pumpFrames();
   }
 
@@ -114,8 +119,12 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
       if (widget.client.isConnected) {
         final sw = Stopwatch()..start();
         await _fetchFrame();
-        final minMs = (1000 / _targetFps).round().clamp(16, 250);
-        final waitMs = (minMs - sw.elapsedMilliseconds).clamp(8, 250);
+        final isNet = widget.client.mode == TransportMode.internet;
+        final minMs = (1000 / _targetFps).round().clamp(16, 300);
+        final rttPad = isNet && sw.elapsedMilliseconds > 280
+            ? (sw.elapsedMilliseconds * 0.25).round().clamp(40, 220)
+            : 0;
+        final waitMs = (minMs - sw.elapsedMilliseconds + rttPad).clamp(8, 350);
         await Future.delayed(Duration(milliseconds: waitMs));
       } else {
         await Future.delayed(const Duration(milliseconds: 140));

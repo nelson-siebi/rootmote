@@ -428,6 +428,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       color: RootMoteTokens.danger,
                     ),
                   ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: UpdateService.instance.openDownloadInBrowser,
+                      icon: const Icon(Icons.open_in_browser_rounded, size: 17),
+                      label: const Text('Ouvrir dans le navigateur'),
+                    ),
+                  ),
                 ],
               ],
             ),
