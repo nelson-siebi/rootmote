@@ -7,6 +7,7 @@ import '../core/client.dart';
 import '../core/cloud_service.dart';
 import '../core/protocol.dart';
 import '../core/theme.dart';
+import '../core/update_service.dart';
 
 class ConnectScreen extends StatefulWidget {
   final RootMoteClient client;
@@ -37,6 +38,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
     super.initState();
     widget.cloud?.addListener(_onCloudChanged);
     widget.cloud?.fetchDevices();
+    UpdateService.instance.addListener(_onCloudChanged);
+    UpdateService.instance.checkForUpdates(
+      cloudUrl: widget.cloud?.cloudUrl ?? 'https://rootmote.izyboost.site',
+    );
     _cloudPoll = Timer.periodic(const Duration(seconds: 6), (_) {
       if (mounted && !widget.client.isConnected) {
         widget.cloud?.fetchDevices();
@@ -52,6 +57,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   void dispose() {
     _cloudPoll?.cancel();
     widget.cloud?.removeListener(_onCloudChanged);
+    UpdateService.instance.removeListener(_onCloudChanged);
     _ipCtrl.dispose();
     _tcpCtrl.dispose();
     _udpCtrl.dispose();
@@ -348,6 +354,85 @@ class _ConnectScreenState extends State<ConnectScreen> {
         ),
 
         const SizedBox(height: 22),
+
+        if (UpdateService.instance.hasUpdate ||
+            UpdateService.instance.downloading) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: RootMoteTokens.signalDim,
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+              border: Border.all(
+                color: RootMoteTokens.signal.withValues(alpha: 0.5),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.system_update_rounded,
+                      color: RootMoteTokens.signal,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        UpdateService.instance.downloading
+                            ? 'Téléchargement de la mise à jour…'
+                            : 'Mise à jour v${UpdateService.instance.remoteVersion} disponible',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                    if (!UpdateService.instance.downloading)
+                      IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 24,
+                          minHeight: 24,
+                        ),
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: UpdateService.instance.dismissBanner,
+                      ),
+                  ],
+                ),
+                if (UpdateService.instance.downloading) ...[
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                    value: UpdateService.instance.progress > 0
+                        ? UpdateService.instance.progress
+                        : null,
+                  ),
+                ] else ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: UpdateService.instance.downloadAndInstall,
+                      icon: const Icon(Icons.download_rounded, size: 17),
+                      label: const Text('Télécharger et installer'),
+                    ),
+                  ),
+                ],
+                if (UpdateService.instance.error != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    UpdateService.instance.error!,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: RootMoteTokens.danger,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
 
         // Connected Status Banner OR Nearby PC Auto-Discovery
         if (client.isConnected)

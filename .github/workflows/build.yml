@@ -96,6 +96,8 @@ jobs:
           cp android_overlay/MainActivity.kt android/app/src/main/kotlin/com/rootmote/rootmote_mobile/MainActivity.kt
           cp android_overlay/ScreenCaptureService.kt android/app/src/main/kotlin/com/rootmote/rootmote_mobile/ScreenCaptureService.kt
           cp android_overlay/KeepAliveService.kt android/app/src/main/kotlin/com/rootmote/rootmote_mobile/KeepAliveService.kt
+          mkdir -p android/app/src/main/res/xml
+          cp android_overlay/file_paths.xml android/app/src/main/res/xml/file_paths.xml
           cp android_overlay/proguard-rules.pro android/app/proguard-rules.pro
           # Ensure minSdk >= 23 for mobile_scanner
           if [ -f android/app/build.gradle.kts ]; then

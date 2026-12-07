@@ -117,6 +117,15 @@ pub async fn run_desktop_ui(
 
         {vigem_alert}
 
+        <div id="pcUpdateBanner" style="display:none;margin-top:14px;padding:12px 14px;border-radius:10px;background:rgba(16,185,129,0.12);border:1px solid var(--sig);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:700;font-size:13px;">Mise à jour PC disponible</div>
+              <div id="pcUpdateSub" style="font-size:12px;color:var(--mut);">Une nouvelle version de RootMote est prête.</div>
+            </div>
+            <button id="pcUpdateBtn" class="btn" style="background:var(--sig);color:var(--sig-ink);border:0;" onclick="installPcUpdate()">Installer automatiquement</button>
+          </div>
+        </div>
         <div id="pendingBanner" style="display:none;margin-top:14px;padding:12px 14px;border-radius:10px;background:rgba(56,189,248,0.12);border:1px solid #38bdf8;">
           <div style="font-size:13px;font-weight:700;margin-bottom:8px;">Demande de connexion Internet : <span id="pendingDevName"></span></div>
           <div style="display:flex;gap:8px;">
@@ -309,7 +318,39 @@ pub async fn run_desktop_ui(
     await fetch('/api/cloud/approve?allow=' + (allow ? '1' : '0'), {{ method: 'POST' }});
     pollStatus();
   }}
+
+  async function checkPcUpdate() {{
+    try {{
+      const [localR, remoteR] = await Promise.all([
+        fetch('/api/update/info'),
+        fetch('https://rootmote.izyboost.site/api/downloads')
+      ]);
+      if (!localR.ok || !remoteR.ok) return;
+      const loc = await localR.json();
+      const rem = await remoteR.json();
+      if (!rem.setup_updated_at || !loc.exe_modified_ms) return;
+      const remoteMs = Date.parse(rem.setup_updated_at);
+      if (remoteMs > loc.exe_modified_ms + 120000) {{
+        document.getElementById('pcUpdateBanner').style.display = 'block';
+        document.getElementById('pcUpdateSub').textContent = 'Version ' + (rem.version || 'nouvelle') + ' prête à être installée en arrière-plan.';
+      }}
+    }} catch (_) {{}}
+  }}
+
+  async function installPcUpdate() {{
+    const btn = document.getElementById('pcUpdateBtn');
+    btn.disabled = true;
+    btn.textContent = 'Téléchargement...';
+    try {{
+      const r = await fetch('/api/update/install', {{ method: 'POST' }});
+      btn.textContent = r.ok ? 'Installation lancée ✓' : 'Erreur';
+    }} catch (_) {{
+      btn.textContent = 'Erreur';
+    }}
+  }}
+
   pollStatus();
+  checkPcUpdate();
 </script>
 </body>
 </html>"##,
@@ -498,6 +539,32 @@ pub async fn run_desktop_ui(
                 } else if path.starts_with("/api/cloud/approve") {
                     let allow = path.contains("allow=1");
                     cloud.resolve_pending(allow);
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                } else if path.starts_with("/api/update/info") {
+                    let exe_ms = std::env::current_exe()
+                        .ok()
+                        .and_then(|p| std::fs::metadata(p).ok())
+                        .and_then(|m| m.modified().ok())
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    let payload = json!({ "exe_modified_ms": exe_ms }).to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                        payload.len(),
+                        payload
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                } else if path.starts_with("/api/update/install") {
+                    #[cfg(target_os = "windows")]
+                    {
+                        std::thread::spawn(|| {
+                            let ps = "Invoke-WebRequest -Uri 'https://github.com/nelson-siebi/rootmote/releases/latest/download/RootMote-Setup.exe' -OutFile \"$env:TEMP\\RootMote-Setup.exe\" -UseBasicParsing; Start-Process \"$env:TEMP\\RootMote-Setup.exe\" -ArgumentList '/SILENT','/RESTARTAPPLICATIONS'";
+                            let _ = std::process::Command::new("powershell")
+                                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps])
+                                .spawn();
+                        });
+                    }
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else if path.starts_with("/api/status") {
                     let slots: Vec<u8> = peers

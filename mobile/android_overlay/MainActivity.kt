@@ -228,6 +228,47 @@ class MainActivity : FlutterActivity() {
                             result.success(false)
                         }
                     }
+                    "getAppInfo" -> {
+                        try {
+                            val pInfo = packageManager.getPackageInfo(packageName, 0)
+                            val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                pInfo.longVersionCode
+                            } else {
+                                @Suppress("DEPRECATION")
+                                pInfo.versionCode.toLong()
+                            }
+                            val is64 = Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
+                            result.success(
+                                mapOf(
+                                    "versionName" to (pInfo.versionName ?: "0.2.0"),
+                                    "versionCode" to vCode,
+                                    "lastUpdateTimeMs" to pInfo.lastUpdateTime,
+                                    "is64Bit" to is64
+                                )
+                            )
+                        } catch (_: Exception) {
+                            result.success(emptyMap<String, Any>())
+                        }
+                    }
+                    "installApk" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        try {
+                            val file = File(path)
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                this,
+                                "$packageName.fileprovider",
+                                file
+                            )
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

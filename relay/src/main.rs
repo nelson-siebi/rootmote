@@ -52,6 +52,7 @@ struct AppState {
     tunnels: TunnelRegistry,
     jwt_secret: String,
     admin_email: Option<String>,
+    release_cache: std::sync::Arc<tokio::sync::RwLock<Option<(std::time::Instant, serde_json::Value)>>>,
 }
 
 #[derive(Deserialize)]
@@ -161,6 +162,7 @@ async fn main() -> anyhow::Result<()> {
         tunnels: TunnelRegistry::default(),
         jwt_secret: args.jwt_secret,
         admin_email: args.admin_email,
+        release_cache: std::sync::Arc::new(tokio::sync::RwLock::new(None)),
     };
 
     let app = Router::new()
@@ -339,6 +341,33 @@ async fn public_plans(State(st): State<AppState>) -> Json<Vec<PricingPlan>> {
     Json(plans)
 }
 
+async fn fetch_cached_github_release(st: &AppState) -> Option<serde_json::Value> {
+    {
+        let guard = st.release_cache.read().await;
+        if let Some((at, ref val)) = *guard {
+            if at.elapsed() < std::time::Duration::from_secs(300) {
+                return Some(val.clone());
+            }
+        }
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(4))
+        .build()
+        .ok()?;
+    let resp = client
+        .get("https://api.github.com/repos/nelson-siebi/rootmote/releases/latest")
+        .header("User-Agent", "RootMote-Relay")
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let val: serde_json::Value = resp.json().await.ok()?;
+    *st.release_cache.write().await = Some((std::time::Instant::now(), val.clone()));
+    Some(val)
+}
+
 async fn public_downloads(State(st): State<AppState>) -> Json<serde_json::Value> {
     let settings = st.db.get_settings().unwrap_or_default();
     let github_url = settings
@@ -353,10 +382,29 @@ async fn public_downloads(State(st): State<AppState>) -> Json<serde_json::Value>
             .cloned()
             .unwrap_or_else(|| format!("{base_dl}/{file}"))
     };
+
+    let gh = fetch_cached_github_release(&st).await;
+    let gh_tag = gh
+        .as_ref()
+        .and_then(|v| v.get("tag_name").and_then(|s| s.as_str()))
+        .map(|s| s.trim_start_matches('v').to_string());
+    let find_asset_ts = |name: &str| -> Option<String> {
+        gh.as_ref()?
+            .get("assets")?
+            .as_array()?
+            .iter()
+            .find(|a| a.get("name").and_then(|n| n.as_str()) == Some(name))
+            .and_then(|a| a.get("updated_at").and_then(|u| u.as_str()))
+            .map(|s| s.to_string())
+    };
+
     Json(serde_json::json!({
-        "version": settings.get("app_version").cloned().unwrap_or_else(|| "0.2.0".into()),
+        "version": gh_tag.unwrap_or_else(|| settings.get("app_version").cloned().unwrap_or_else(|| "0.2.0".into())),
+        "apk_updated_at": find_asset_ts("rootmote-android.apk"),
+        "setup_updated_at": find_asset_ts("RootMote-Setup.exe"),
         "windows_url": get_url("download_windows_url", "RootMote-Setup.exe"),
         "android_url": get_url("download_android_url", "rootmote-android.apk"),
+        "android_32_url": get_url("download_android_32_url", "rootmote-android-32bit.apk"),
         "linux_url": get_url("download_linux_url", "rootmote-server-linux"),
         "relay_url": get_url("download_relay_url", "rootmote-relay-linux"),
         "releases_url": format!("{}/releases", github_url.trim_end_matches('/'))

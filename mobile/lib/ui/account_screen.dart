@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../core/client.dart';
 import '../core/cloud_service.dart';
 import '../core/theme.dart';
+import '../core/update_service.dart';
 
 class AccountScreen extends StatefulWidget {
   final RootMoteClient client;
@@ -819,6 +820,91 @@ class _AccountScreenState extends State<AccountScreen> {
               ),
             ),
         ],
+        const SizedBox(height: 20),
+        ListenableBuilder(
+          listenable: UpdateService.instance,
+          builder: (context, _) {
+            final upd = UpdateService.instance;
+            return Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: RootMoteTokens.surfaceOf(context),
+                borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+                border: Border.all(color: RootMoteTokens.borderOf(context)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.system_update_rounded,
+                        size: 20,
+                        color: RootMoteTokens.signal,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Mises à jour de RootMote',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            Text(
+                              upd.updateAvailable
+                                  ? 'Nouvelle version ${upd.remoteVersion} disponible'
+                                  : 'Version actuelle : v${upd.localVersion} (build ${upd.localBuild})',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: RootMoteTokens.textSecondaryOf(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: upd.checking
+                            ? null
+                            : () => upd.checkForUpdates(
+                                cloudUrl: cloud.cloudUrl,
+                                manual: true,
+                              ),
+                        child: Text(upd.checking ? '...' : 'Vérifier'),
+                      ),
+                    ],
+                  ),
+                  if (upd.downloading) ...[
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      value: upd.progress > 0 ? upd.progress : null,
+                    ),
+                  ] else if (upd.updateAvailable) ...[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: upd.downloadAndInstall,
+                        icon: const Icon(Icons.download_rounded, size: 17),
+                        label: const Text('Mettre à jour maintenant'),
+                      ),
+                    ),
+                  ],
+                  if (upd.error != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      upd.error!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: RootMoteTokens.danger,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
       ],
     );
   }
