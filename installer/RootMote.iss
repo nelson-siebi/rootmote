@@ -29,8 +29,8 @@ WizardStyle=modern
 WizardResizable=yes
 ShowTasksTreeLines=yes
 PrivilegesRequired=admin
-CloseApplications=yes
-RestartApplications=yes
+CloseApplications=no
+RestartApplications=no
 ChangesEnvironment=yes
 
 [Languages]
@@ -78,8 +78,22 @@ procedure KillRunningServer();
 var
   ResultCode: Integer;
 begin
-  Exec('taskkill.exe', '/F /IM rootmote-server.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Sleep(400);
+  Exec('taskkill.exe', '/F /T /IM rootmote-server.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /T /IM adb.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(500);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  KillRunningServer();
+  Result := True;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  if CurPageID = wpReady then
+    KillRunningServer();
+  Result := True;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
