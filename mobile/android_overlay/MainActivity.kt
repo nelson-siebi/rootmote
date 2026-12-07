@@ -214,12 +214,21 @@ class MainActivity : FlutterActivity() {
                     "openFile" -> {
                         val path = call.argument<String>("path") ?: ""
                         try {
-                            StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
                             val f = File(path)
                             val ext = f.extension.lowercase()
                             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+                            val uri = try {
+                                androidx.core.content.FileProvider.getUriForFile(
+                                    this,
+                                    "$packageName.fileprovider",
+                                    f
+                                )
+                            } catch (_: Exception) {
+                                StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
+                                Uri.fromFile(f)
+                            }
                             val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(Uri.fromFile(f), mime)
+                                setDataAndType(uri, mime)
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             startActivity(Intent.createChooser(intent, "Ouvrir avec"))

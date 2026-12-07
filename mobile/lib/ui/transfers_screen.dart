@@ -186,6 +186,33 @@ class _TransfersScreenState extends State<TransfersScreen> {
                   fit: BoxFit.contain,
                 ),
               ),
+            ] else if (File(t.localPath).existsSync() &&
+                RegExp(r'\.(txt|log|json|md|csv|xml|ya?ml|ini|conf|dart|rs|py|js|ts|html|css|sh|bat)$', caseSensitive: false)
+                    .hasMatch(t.fileName)) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(maxHeight: 160),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: RootMoteTokens.surfaceRaisedOf(context),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: RootMoteTokens.borderOf(context)),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    () {
+                      try {
+                        final raw = File(t.localPath).readAsStringSync();
+                        return raw.length > 4000 ? '${raw.substring(0, 4000)}\n…' : raw;
+                      } catch (_) {
+                        return '(Aperçu texte indisponible)';
+                      }
+                    }(),
+                    style: RootMoteTokens.tabular.copyWith(fontSize: 11),
+                  ),
+                ),
+              ),
             ],
             const SizedBox(height: 8),
             if (File(t.localPath).existsSync())
@@ -194,7 +221,18 @@ class _TransfersScreenState extends State<TransfersScreen> {
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton.tonalIcon(
-                    onPressed: () => openLocalFile(t.localPath),
+                    onPressed: () async {
+                      final ok = await openLocalFile(t.localPath);
+                      if (!ok && ctx.mounted) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Aucune application trouvée pour ouvrir ce type de fichier.',
+                            ),
+                          ),
+                        );
+                      }
+                    },
                     icon: const Icon(Icons.open_in_new_rounded, size: 18),
                     label: const Text('Prévisualiser / Ouvrir le fichier'),
                   ),
