@@ -141,10 +141,28 @@ pub async fn run_desktop_ui(
               <span style="font-size:13px;">Compte lié : <strong id="clEmailLbl"></strong></span>
               <button class="btn" style="padding:5px 10px;font-size:12px;" onclick="cloudDisconnect()">Déconnecter</button>
             </div>
-            <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
+            <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;margin-bottom:10px;">
               <input id="clAutoAccept" type="checkbox" onchange="toggleAutoAccept(this.checked)" />
               Connexion automatique par Internet (si décoché : popup de validation avant chaque connexion)
             </label>
+            <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+                <span style="font-size:12.5px;color:var(--mut);">ID de partage PC : <strong id="clShareId" style="color:var(--txt);"></strong></span>
+              </div>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;margin-bottom:6px;">
+                <input id="clAllowGuest" type="checkbox" onchange="saveGuestAccess()" />
+                Autoriser un autre utilisateur à se connecter via Internet
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;margin-bottom:8px;">
+                <input id="clRequirePin" type="checkbox" onchange="saveGuestAccess()" />
+                Exiger un code à 4 chiffres (défaut : 0000 ; décocher = sans code)
+              </label>
+              <div id="clPinRow" style="display:flex;gap:8px;align-items:center;">
+                <input id="clAccessPin" type="text" maxlength="4" inputmode="numeric" placeholder="0000" style="width:92px;text-align:center;letter-spacing:4px;font-weight:700;background:var(--card);color:var(--txt);border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:14px;" />
+                <button class="btn" style="padding:6px 12px;font-size:12px;background:var(--sig);color:var(--sig-ink);border:0;" onclick="saveGuestAccess()">Enregistrer le code</button>
+                <span id="clPinSaved" style="font-size:12px;color:var(--sig);"></span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -210,6 +228,14 @@ pub async fn run_desktop_ui(
       if (s.cloud_enabled) {{
         document.getElementById('clEmailLbl').textContent = s.cloud_email || 'Connecté via clé';
         document.getElementById('clAutoAccept').checked = !!s.cloud_auto_accept;
+        document.getElementById('clShareId').textContent = s.cloud_share_id || '';
+        document.getElementById('clAllowGuest').checked = s.cloud_allow_guest !== false;
+        document.getElementById('clRequirePin').checked = s.cloud_require_pin !== false;
+        const pinInp = document.getElementById('clAccessPin');
+        if (document.activeElement !== pinInp && s.cloud_access_pin) {{
+          pinInp.value = s.cloud_access_pin;
+        }}
+        document.getElementById('clPinRow').style.display = s.cloud_require_pin !== false ? 'flex' : 'none';
       }}
       const pb = document.getElementById('pendingBanner');
       if (s.pending_device) {{
@@ -260,6 +286,23 @@ pub async fn run_desktop_ui(
       headers: {{ 'Content-Type': 'application/json' }},
       body: JSON.stringify({{ auto_accept: val }})
     }});
+  }}
+
+  async function saveGuestAccess() {{
+    const allow_guest = document.getElementById('clAllowGuest').checked;
+    const require_pin = document.getElementById('clRequirePin').checked;
+    const access_pin = document.getElementById('clAccessPin').value.replace(/\D/g, '').slice(0, 4) || '0000';
+    document.getElementById('clAccessPin').value = access_pin;
+    document.getElementById('clPinRow').style.display = require_pin ? 'flex' : 'none';
+    await fetch('/api/cloud/access', {{
+      method: 'POST',
+      headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{ access_pin, require_pin, allow_guest }})
+    }});
+    const lbl = document.getElementById('clPinSaved');
+    lbl.textContent = 'Enregistré ✓';
+    setTimeout(() => {{ lbl.textContent = ''; }}, 2000);
+    pollStatus();
   }}
 
   async function resolvePending(allow) {{
@@ -444,6 +487,14 @@ pub async fn run_desktop_ui(
                         cloud.set_auto_accept(val);
                     }
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                } else if path.starts_with("/api/cloud/access") {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&req_body) {
+                        let pin = v.get("access_pin").and_then(|s| s.as_str()).unwrap_or("0000");
+                        let req_pin = v.get("require_pin").and_then(|b| b.as_bool()).unwrap_or(true);
+                        let allow_g = v.get("allow_guest").and_then(|b| b.as_bool()).unwrap_or(true);
+                        cloud.set_guest_access(pin, req_pin, allow_g);
+                    }
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else if path.starts_with("/api/cloud/approve") {
                     let allow = path.contains("allow=1");
                     cloud.resolve_pending(allow);
@@ -455,6 +506,11 @@ pub async fn run_desktop_ui(
                         .unwrap_or_default();
                     let cl_email = cloud.email.lock().ok().and_then(|g| g.clone());
                     let cl_err = cloud.last_error.lock().ok().and_then(|g| g.clone());
+                    let cl_pin = cloud
+                        .access_pin
+                        .lock()
+                        .map(|g| g.clone())
+                        .unwrap_or_else(|_| "0000".to_string());
                     let payload = json!({
                         "connected_count": slots.len(),
                         "slots": slots,
@@ -463,6 +519,10 @@ pub async fn run_desktop_ui(
                         "cloud_email": cl_email,
                         "cloud_error": cl_err,
                         "cloud_auto_accept": cloud.auto_accept.load(Ordering::Relaxed),
+                        "cloud_share_id": cloud.share_code(),
+                        "cloud_access_pin": cl_pin,
+                        "cloud_require_pin": cloud.require_pin.load(Ordering::Relaxed),
+                        "cloud_allow_guest": cloud.allow_guest.load(Ordering::Relaxed),
                         "pending_device": cloud.pending_device(),
                     })
                     .to_string();

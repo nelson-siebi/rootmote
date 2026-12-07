@@ -1,7 +1,7 @@
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::{mpsc, RwLock};
 use tracing::info;
@@ -12,6 +12,11 @@ const CHANNEL_CAPACITY_PRO: usize = 96;
 
 pub struct OnlineHost {
     pub user_id: String,
+    pub pc_name: String,
+    pub owner_email: Option<String>,
+    pub share_code: String,
+    pub access_pin: RwLock<Option<String>>,
+    pub allow_guest: AtomicBool,
     pub is_pro: bool,
     pub to_pc_tx: mpsc::Sender<Vec<u8>>,
     pub client_tx: Arc<RwLock<Option<mpsc::Sender<Vec<u8>>>>>,
@@ -41,10 +46,15 @@ impl TunnelRegistry {
         self.total_sessions.load(Ordering::Relaxed)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn register_pc(
         &self,
         device_id: String,
         user_id: String,
+        pc_name: String,
+        owner_email: Option<String>,
+        access_pin: Option<String>,
+        allow_guest: bool,
         is_pro: bool,
         socket: WebSocket,
     ) {
@@ -55,9 +65,20 @@ impl TunnelRegistry {
         };
         let (to_pc_tx, mut to_pc_rx) = mpsc::channel::<Vec<u8>>(cap);
         let client_tx: Arc<RwLock<Option<mpsc::Sender<Vec<u8>>>>> = Arc::new(RwLock::new(None));
+        let share_code = device_id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(8)
+            .collect::<String>()
+            .to_uppercase();
 
         let host = Arc::new(OnlineHost {
             user_id,
+            pc_name,
+            owner_email,
+            share_code,
+            access_pin: RwLock::new(access_pin),
+            allow_guest: AtomicBool::new(allow_guest),
             is_pro,
             to_pc_tx,
             client_tx: client_tx.clone(),
@@ -98,6 +119,86 @@ impl TunnelRegistry {
         info!("[Tunnel] PC '{device_id}' offline");
     }
 
+    pub async fn update_host_access(
+        &self,
+        device_id: &str,
+        user_id: &str,
+        access_pin: Option<String>,
+        allow_guest: bool,
+    ) -> bool {
+        let host = self.hosts.read().await.get(device_id).cloned();
+        let Some(host) = host else {
+            return false;
+        };
+        if host.user_id != user_id {
+            return false;
+        }
+        *host.access_pin.write().await = access_pin;
+        host.allow_guest.store(allow_guest, Ordering::Relaxed);
+        true
+    }
+
+    pub async fn find_guest_host(
+        &self,
+        target: &str,
+        pin: &str,
+    ) -> Result<(String, Arc<OnlineHost>), &'static str> {
+        let target_clean = target.trim();
+        let pin_clean = pin.trim();
+        let snapshot: Vec<(String, Arc<OnlineHost>)> = self
+            .hosts
+            .read()
+            .await
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+
+        let matched: Option<(String, Arc<OnlineHost>)> = if !target_clean.is_empty() {
+            snapshot.into_iter().find(|(dev_id, h)| {
+                dev_id.eq_ignore_ascii_case(target_clean)
+                    || h.share_code.eq_ignore_ascii_case(target_clean)
+                    || h.pc_name.eq_ignore_ascii_case(target_clean)
+                    || h.owner_email
+                        .as_deref()
+                        .map(|e| e.eq_ignore_ascii_case(target_clean))
+                        .unwrap_or(false)
+            })
+        } else {
+            let mut candidates = Vec::new();
+            for (dev_id, h) in snapshot {
+                if !h.allow_guest.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let expected = h.access_pin.read().await.clone();
+                let matches = match expected {
+                    None => pin_clean.is_empty(),
+                    Some(ref code) => !pin_clean.is_empty() && pin_clean == code,
+                };
+                if matches {
+                    candidates.push((dev_id, h));
+                }
+            }
+            if candidates.len() > 1 {
+                return Err("Plusieurs PC utilisent ce code : précisez l'ID du PC ou l'email du propriétaire.");
+            }
+            candidates.into_iter().next()
+        };
+
+        let Some((dev_id, host)) = matched else {
+            return Err("Aucun PC en ligne trouvé avec ces informations.");
+        };
+        if !host.allow_guest.load(Ordering::Relaxed) {
+            return Err("Ce PC n'autorise pas la connexion d'autres utilisateurs.");
+        }
+        let expected_pin = host.access_pin.read().await.clone();
+        if let Some(expected) = expected_pin {
+            if pin_clean != expected {
+                return Err("Code à 4 chiffres incorrect.");
+            }
+        }
+        Ok((dev_id, host))
+    }
+
     pub async fn attach_client(
         &self,
         device_id: String,
@@ -115,7 +216,24 @@ impl TunnelRegistry {
         if host.user_id != user_id {
             return;
         }
+        Self::bridge_client_socket(host, &device_id, socket, "Mobile").await;
+    }
 
+    pub async fn attach_guest_client(
+        &self,
+        device_id: String,
+        host: Arc<OnlineHost>,
+        socket: WebSocket,
+    ) {
+        Self::bridge_client_socket(host, &device_id, socket, "Guest").await;
+    }
+
+    async fn bridge_client_socket(
+        host: Arc<OnlineHost>,
+        device_id: &str,
+        socket: WebSocket,
+        label: &str,
+    ) {
         let cap = if host.is_pro {
             CHANNEL_CAPACITY_PRO
         } else {
@@ -123,7 +241,7 @@ impl TunnelRegistry {
         };
         let (to_client_tx, mut to_client_rx) = mpsc::channel::<Vec<u8>>(cap);
         *host.client_tx.write().await = Some(to_client_tx);
-        info!("[Tunnel] Mobile client attached to PC '{device_id}'");
+        info!("[Tunnel] {label} client attached to PC '{device_id}'");
 
         let (mut ws_tx, mut ws_rx) = socket.split();
 
@@ -147,6 +265,6 @@ impl TunnelRegistry {
 
         send_task.abort();
         *host.client_tx.write().await = None;
-        info!("[Tunnel] Mobile client detached from PC '{device_id}'");
+        info!("[Tunnel] {label} client detached from PC '{device_id}'");
     }
 }

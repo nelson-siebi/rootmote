@@ -20,10 +20,29 @@ pub struct CloudProfile {
     pub email: Option<String>,
     #[serde(default = "default_true")]
     pub auto_accept: bool,
+    #[serde(default = "default_access_pin")]
+    pub access_pin: String,
+    #[serde(default = "default_true")]
+    pub require_pin: bool,
+    #[serde(default = "default_true")]
+    pub allow_guest: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_access_pin() -> String {
+    "0000".to_string()
+}
+
+pub fn sanitize_pin(raw: &str) -> String {
+    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).take(4).collect();
+    if digits.len() == 4 {
+        digits
+    } else {
+        "0000".to_string()
+    }
 }
 
 fn profile_path() -> PathBuf {
@@ -67,6 +86,9 @@ pub struct CloudManager {
     pub enabled: AtomicBool,
     pub connected: AtomicBool,
     pub auto_accept: AtomicBool,
+    pub require_pin: AtomicBool,
+    pub allow_guest: AtomicBool,
+    pub access_pin: Mutex<String>,
     pub email: Mutex<Option<String>>,
     pub cloud_url: Mutex<String>,
     pub last_error: Mutex<Option<String>>,
@@ -78,6 +100,12 @@ impl CloudManager {
     pub fn new(pc_name: String, device_id: String, state: SharedState) -> Arc<Self> {
         let saved = load_cloud_profile();
         let auto = saved.as_ref().map(|p| p.auto_accept).unwrap_or(true);
+        let req_pin = saved.as_ref().map(|p| p.require_pin).unwrap_or(true);
+        let allow_g = saved.as_ref().map(|p| p.allow_guest).unwrap_or(true);
+        let pin = saved
+            .as_ref()
+            .map(|p| sanitize_pin(&p.access_pin))
+            .unwrap_or_else(default_access_pin);
         let email = saved.as_ref().and_then(|p| p.email.clone());
         let url = saved
             .as_ref()
@@ -92,12 +120,24 @@ impl CloudManager {
             enabled: AtomicBool::new(false),
             connected: AtomicBool::new(false),
             auto_accept: AtomicBool::new(auto),
+            require_pin: AtomicBool::new(req_pin),
+            allow_guest: AtomicBool::new(allow_g),
+            access_pin: Mutex::new(pin),
             email: Mutex::new(email),
             cloud_url: Mutex::new(url),
             last_error: Mutex::new(None),
             pending_prompt: Mutex::new(None),
             task_handle: Mutex::new(None),
         })
+    }
+
+    pub fn share_code(&self) -> String {
+        self.device_id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(8)
+            .collect::<String>()
+            .to_uppercase()
     }
 
     pub fn start_saved_if_any(self: &Arc<Self>) {
@@ -120,11 +160,19 @@ impl CloudManager {
             cloud_url.trim().to_string()
         };
         if persist {
+            let pin = self
+                .access_pin
+                .lock()
+                .map(|g| g.clone())
+                .unwrap_or_else(|_| default_access_pin());
             let _ = save_cloud_profile(&CloudProfile {
                 cloud_url: url.clone(),
                 cloud_token: token.clone(),
                 email: email.clone(),
                 auto_accept,
+                access_pin: pin,
+                require_pin: self.require_pin.load(Ordering::Relaxed),
+                allow_guest: self.allow_guest.load(Ordering::Relaxed),
             });
         }
         self.auto_accept.store(auto_accept, Ordering::Relaxed);
@@ -166,6 +214,29 @@ impl CloudManager {
         if let Some(mut p) = load_cloud_profile() {
             p.auto_accept = auto;
             let _ = save_cloud_profile(&p);
+        }
+    }
+
+    pub fn set_guest_access(
+        self: &Arc<Self>,
+        raw_pin: &str,
+        require_pin: bool,
+        allow_guest: bool,
+    ) {
+        let pin = sanitize_pin(raw_pin);
+        if let Ok(mut g) = self.access_pin.lock() {
+            *g = pin.clone();
+        }
+        self.require_pin.store(require_pin, Ordering::Relaxed);
+        self.allow_guest.store(allow_guest, Ordering::Relaxed);
+        if let Some(mut p) = load_cloud_profile() {
+            p.access_pin = pin;
+            p.require_pin = require_pin;
+            p.allow_guest = allow_guest;
+            let _ = save_cloud_profile(&p);
+        }
+        if self.enabled.load(Ordering::Relaxed) {
+            self.start_saved_if_any();
         }
     }
 
@@ -251,15 +322,31 @@ pub async fn run_cloud_tunnel(cloud_url: String, token: String, mgr: Arc<CloudMa
         base.to_string()
     };
 
-    let url = format!(
-        "{ws_base}/ws/pc?token={}&device_id={}&name={}&os={}",
-        token,
-        mgr.device_id.replace(' ', "_"),
-        mgr.pc_name.replace(' ', "_"),
-        std::env::consts::OS
-    );
-
     loop {
+        let access_pin = mgr
+            .access_pin
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| default_access_pin());
+        let require_pin = mgr.require_pin.load(Ordering::Relaxed);
+        let allow_guest = mgr.allow_guest.load(Ordering::Relaxed);
+        let email_q = mgr
+            .email
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_default();
+        let url = format!(
+            "{ws_base}/ws/pc?token={}&device_id={}&name={}&os={}&access_pin={}&require_pin={}&allow_guest={}&email={}",
+            token,
+            mgr.device_id.replace(' ', "_"),
+            mgr.pc_name.replace(' ', "_"),
+            std::env::consts::OS,
+            access_pin,
+            require_pin,
+            allow_guest,
+            email_q
+        );
         info!("[Cloud] Connecting to relay at {ws_base}...");
         match connect_async(&url).await {
             Ok((ws_stream, _)) => {

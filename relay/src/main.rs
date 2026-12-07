@@ -84,11 +84,28 @@ struct PcWsQuery {
     device_id: String,
     name: String,
     os: Option<String>,
+    email: Option<String>,
+    access_pin: Option<String>,
+    require_pin: Option<bool>,
+    allow_guest: Option<bool>,
 }
 
 #[derive(Deserialize)]
 struct ClientWsQuery {
     token: String,
+}
+
+#[derive(Deserialize)]
+struct GuestQuery {
+    target: Option<String>,
+    pin: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct UpdateAccessReq {
+    access_pin: Option<String>,
+    require_pin: Option<bool>,
+    allow_guest: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -189,6 +206,9 @@ async fn main() -> anyhow::Result<()> {
         // User devices
         .route("/api/devices", get(list_devices))
         .route("/api/devices/:id", delete(delete_device))
+        .route("/api/devices/:id/access", post(update_device_access))
+        // Guest access (4-digit code or no code)
+        .route("/api/guest/check", get(guest_check))
         // Billing & Nelsius Pay
         .route("/api/billing/checkout", post(billing_checkout))
         .route("/api/billing/verify/:tx_ref", get(billing_verify))
@@ -209,6 +229,7 @@ async fn main() -> anyhow::Result<()> {
         // Internet Binary Tunnels
         .route("/ws/pc", get(ws_pc))
         .route("/ws/client/:device_id", get(ws_client))
+        .route("/ws/guest", get(ws_guest))
         .layer(CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any))
         .with_state(state);
 
@@ -1188,19 +1209,112 @@ async fn ws_pc(
     let Ok(claims) = auth::verify_jwt(&q.token, &st.jwt_secret) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    let is_pro = st
-        .db
-        .find_user_by_id(&claims.sub)
-        .unwrap_or(None)
+    let user_opt = st.db.find_user_by_id(&claims.sub).unwrap_or(None);
+    let is_pro = user_opt
+        .as_ref()
         .map(|u| u.is_pro_active())
         .unwrap_or(false);
+    let owner_email = q
+        .email
+        .clone()
+        .or_else(|| user_opt.map(|u| u.email));
     let os = q.os.unwrap_or_else(|| "unknown".into());
     let _ = st.db.upsert_device(&q.device_id, &claims.sub, &q.name, &os);
+
+    let require_pin = q.require_pin.unwrap_or(true);
+    let access_pin = if require_pin {
+        let raw = q.access_pin.unwrap_or_else(|| "0000".to_string());
+        let clean: String = raw.chars().filter(|c| c.is_ascii_digit()).take(4).collect();
+        Some(if clean.len() == 4 { clean } else { "0000".to_string() })
+    } else {
+        None
+    };
+    let allow_guest = q.allow_guest.unwrap_or(true);
+
     let tunnels = st.tunnels.clone();
     ws.on_upgrade(move |socket| async move {
         tunnels
-            .register_pc(q.device_id, claims.sub, is_pro, socket)
+            .register_pc(
+                q.device_id,
+                claims.sub,
+                q.name,
+                owner_email,
+                access_pin,
+                allow_guest,
+                is_pro,
+                socket,
+            )
             .await;
+    })
+}
+
+async fn update_device_access(
+    State(st): State<AppState>,
+    Path(device_id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<UpdateAccessReq>,
+) -> impl IntoResponse {
+    let Some(token) = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+    else {
+        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "Non authentifié"}))).into_response();
+    };
+    let Ok(claims) = auth::verify_jwt(token, &st.jwt_secret) else {
+        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "Token invalide"}))).into_response();
+    };
+    let require_pin = req.require_pin.unwrap_or(true);
+    let access_pin = if require_pin {
+        let raw = req.access_pin.unwrap_or_else(|| "0000".to_string());
+        let clean: String = raw.chars().filter(|c| c.is_ascii_digit()).take(4).collect();
+        Some(if clean.len() == 4 { clean } else { "0000".to_string() })
+    } else {
+        None
+    };
+    let allow_guest = req.allow_guest.unwrap_or(true);
+    let updated = st
+        .tunnels
+        .update_host_access(&device_id, &claims.sub, access_pin, allow_guest)
+        .await;
+    Json(json!({ "ok": true, "live_updated": updated })).into_response()
+}
+
+async fn guest_check(
+    State(st): State<AppState>,
+    Query(q): Query<GuestQuery>,
+) -> impl IntoResponse {
+    let target = q.target.unwrap_or_default();
+    let pin = q.pin.unwrap_or_default();
+    match st.tunnels.find_guest_host(&target, &pin).await {
+        Ok((dev_id, host)) => Json(json!({
+            "ok": true,
+            "device_id": dev_id,
+            "pc_name": host.pc_name,
+            "share_code": host.share_code,
+        }))
+        .into_response(),
+        Err(msg) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": msg })),
+        )
+            .into_response(),
+    }
+}
+
+async fn ws_guest(
+    State(st): State<AppState>,
+    Query(q): Query<GuestQuery>,
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
+    let target = q.target.unwrap_or_default();
+    let pin = q.pin.unwrap_or_default();
+    let Ok((dev_id, host)) = st.tunnels.find_guest_host(&target, &pin).await else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    let tunnels = st.tunnels.clone();
+    ws.on_upgrade(move |socket| async move {
+        tunnels.attach_guest_client(dev_id, host, socket).await;
     })
 }
 

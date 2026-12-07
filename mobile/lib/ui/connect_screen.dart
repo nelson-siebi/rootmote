@@ -28,6 +28,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
   final _tcpCtrl = TextEditingController(text: '9876');
   final _udpCtrl = TextEditingController(text: '9877');
   final _pinCtrl = TextEditingController();
+  final _guestTargetCtrl = TextEditingController();
+  final _guestPinCtrl = TextEditingController(text: '0000');
   Timer? _cloudPoll;
 
   @override
@@ -54,6 +56,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _tcpCtrl.dispose();
     _udpCtrl.dispose();
     _pinCtrl.dispose();
+    _guestTargetCtrl.dispose();
+    _guestPinCtrl.dispose();
     super.dispose();
   }
 
@@ -611,8 +615,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
         borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
         border: Border.all(color: RootMoteTokens.borderOf(context)),
       ),
-      child: !cloud.isLoggedIn
-          ? Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!cloud.isLoggedIn)
+            Row(
               children: [
                 const Icon(Icons.cloud_outlined, size: 24, color: Color(0xFF38BDF8)),
                 const SizedBox(width: 12),
@@ -637,10 +644,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
               ],
             )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          else ...[
+            Row(
                   children: [
                     const Icon(Icons.public_rounded, size: 16, color: Color(0xFF38BDF8)),
                     const SizedBox(width: 6),
@@ -730,8 +735,94 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       ),
                     ),
                   ),
+          ],
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: RootMoteTokens.surfaceOf(context),
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+              border: Border.all(color: RootMoteTokens.borderOf(context)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.person_add_alt_1_rounded,
+                      size: 16,
+                      color: RootMoteTokens.signalOf(context),
+                    ),
+                    const SizedBox(width: 6),
+                    const Text(
+                      'Rejoindre le PC d’un autre utilisateur',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Entrez l’ID de partage ou l’email du PC et le code à 4 chiffres (0000 par défaut, ou vide si le PC est sans code).',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: RootMoteTokens.textSecondaryOf(context),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: _guestTargetCtrl,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          labelText: 'ID du PC ou Email',
+                          hintText: 'Optionnel si code unique',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        controller: _guestPinCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 4,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          counterText: '',
+                          labelText: 'Code (4 ch.)',
+                          hintText: '0000',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: client.isConnecting
+                        ? null
+                        : () => client.connectCloudGuest(
+                            cloudUrl: cloud.cloudUrl,
+                            target: _guestTargetCtrl.text,
+                            pin: _guestPinCtrl.text,
+                          ),
+                    icon: const Icon(Icons.public_rounded, size: 17),
+                    label: const Text('Se connecter au PC distant'),
+                  ),
+                ),
               ],
             ),
+          ),
+        ],
+      ),
     );
   }
 }

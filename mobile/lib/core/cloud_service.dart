@@ -396,6 +396,34 @@ class CloudService extends ChangeNotifier {
     }
   }
 
+  Future<bool> updateDeviceAccess({
+    required String deviceId,
+    required String accessPin,
+    required bool requirePin,
+    required bool allowGuest,
+  }) async {
+    if (!isLoggedIn) return false;
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$_cloudUrl/api/devices/$deviceId/access'),
+            headers: {
+              'Authorization': 'Bearer $_token',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'access_pin': accessPin,
+              'require_pin': requirePin,
+              'allow_guest': allowGuest,
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> deleteDevice(String id) async {
     if (!isLoggedIn) return;
     try {

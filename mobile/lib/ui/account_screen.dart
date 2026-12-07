@@ -783,8 +783,17 @@ class _AccountScreenState extends State<AccountScreen> {
                           : RootMoteTokens.textSecondary,
                     ),
                   ),
-                  trailing: dev.online
-                      ? FilledButton(
+                  trailing: Wrap(
+                    spacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      IconButton(
+                        tooltip: 'Code d’accès 4 chiffres',
+                        icon: const Icon(Icons.vpn_key_rounded, size: 20),
+                        onPressed: () => _openDeviceAccessDialog(dev),
+                      ),
+                      if (dev.online)
+                        FilledButton(
                           onPressed: widget.client.isConnecting
                               ? null
                               : () => widget.client.connectInternet(
@@ -795,7 +804,8 @@ class _AccountScreenState extends State<AccountScreen> {
                                 ),
                           child: const Text('Connecter'),
                         )
-                      : IconButton(
+                      else
+                        IconButton(
                           tooltip: 'Supprimer',
                           icon: const Icon(
                             Icons.delete_outline_rounded,
@@ -803,11 +813,104 @@ class _AccountScreenState extends State<AccountScreen> {
                           ),
                           onPressed: () => cloud.deleteDevice(dev.id),
                         ),
+                    ],
+                  ),
                 ),
               ),
             ),
         ],
       ],
     );
+  }
+
+  Future<void> _openDeviceAccessDialog(CloudDevice dev) async {
+    final pinCtrl = TextEditingController(text: '0000');
+    bool requirePin = true;
+    bool allowGuest = true;
+    final shareCode = dev.id
+        .replaceAll(RegExp(r'[^a-zA-Z0-9]'), '')
+        .toUpperCase();
+    final shortId =
+        shareCode.length > 8 ? shareCode.substring(0, 8) : shareCode;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Accès Internet · ${dev.name}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'ID de partage : $shortId',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Autoriser d’autres utilisateurs'),
+                value: allowGuest,
+                onChanged: (v) => setDlg(() => allowGuest = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Exiger un code à 4 chiffres'),
+                subtitle: const Text('Désactivé = connexion sans code'),
+                value: requirePin,
+                onChanged: (v) => setDlg(() => requirePin = v),
+              ),
+              if (requirePin) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: pinCtrl,
+                  keyboardType: TextInputType.number,
+                  maxLength: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Code à 4 chiffres (défaut 0000)',
+                    hintText: '0000',
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      final raw = pinCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+      final pin = raw.length == 4 ? raw : '0000';
+      final ok = await widget.cloud.updateDeviceAccess(
+        deviceId: dev.id,
+        accessPin: pin,
+        requirePin: requirePin,
+        allowGuest: allowGuest,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ok
+                  ? (requirePin
+                      ? 'Code d’accès mis à jour ($pin).'
+                      : 'Accès sans code activé.')
+                  : 'PC hors ligne : modifiez aussi le code dans les paramètres du PC.',
+            ),
+          ),
+        );
+      }
+    }
+    pinCtrl.dispose();
   }
 }

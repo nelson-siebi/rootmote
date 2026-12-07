@@ -47,6 +47,8 @@ class _LastTarget {
   final String? cloudUrl;
   final String? jwtToken;
   final String? deviceId;
+  final String? guestTarget;
+  final String? guestPin;
 
   const _LastTarget({
     required this.mode,
@@ -59,6 +61,8 @@ class _LastTarget {
     this.cloudUrl,
     this.jwtToken,
     this.deviceId,
+    this.guestTarget,
+    this.guestPin,
   });
 }
 
@@ -425,6 +429,17 @@ class RootMoteClient extends ChangeNotifier {
     }
   }
 
+  String _wsBaseFromHttp(String cloudUrl) {
+    final base = cloudUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (base.startsWith('https://')) {
+      return base.replaceFirst('https://', 'wss://');
+    }
+    if (base.startsWith('http://')) {
+      return base.replaceFirst('http://', 'ws://');
+    }
+    return base;
+  }
+
   /// Connect over Internet through the user's RootMote Cloud Relay (4G/5G/remote Wi-Fi).
   Future<bool> connectInternet({
     required String cloudUrl,
@@ -440,6 +455,71 @@ class RootMoteClient extends ChangeNotifier {
       deviceId: deviceId,
       serverName: serverName,
     );
+    final wsBase = _wsBaseFromHttp(cloudUrl);
+    final uri = Uri.parse('$wsBase/ws/client/$deviceId?token=$jwtToken');
+    return _connectWebSocketTunnel(uri: uri, serverName: serverName);
+  }
+
+  /// Connect to another user's PC over Internet using optional target (PC ID/Email) and 4-digit code (default 0000 or empty if no code).
+  Future<bool> connectCloudGuest({
+    required String cloudUrl,
+    required String target,
+    required String pin,
+  }) async {
+    _userDisconnected = false;
+    await disconnect();
+    _connecting = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final base = cloudUrl.trim().replaceAll(RegExp(r'/+$'), '');
+      final checkUri = Uri.parse('$base/api/guest/check').replace(
+        queryParameters: {'target': target.trim(), 'pin': pin.trim()},
+      );
+      final httpClient = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 6);
+      final req = await httpClient.getUrl(checkUri);
+      final resp = await req.close().timeout(const Duration(seconds: 6));
+      final body = await utf8.decodeStream(resp);
+      httpClient.close(force: true);
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      if (resp.statusCode != 200 || decoded['ok'] != true) {
+        _error = (decoded['error'] ?? 'Impossible de rejoindre ce PC.')
+            .toString();
+        _connecting = false;
+        notifyListeners();
+        return false;
+      }
+
+      final pcName = (decoded['pc_name'] ?? 'PC distant').toString();
+      final devId = (decoded['device_id'] ?? target).toString();
+      _lastTarget = _LastTarget(
+        mode: TransportMode.internet,
+        cloudUrl: cloudUrl,
+        deviceId: devId,
+        serverName: pcName,
+        guestTarget: target.trim(),
+        guestPin: pin.trim(),
+      );
+
+      final wsBase = _wsBaseFromHttp(cloudUrl);
+      final wsUri = Uri.parse('$wsBase/ws/guest').replace(
+        queryParameters: {'target': devId, 'pin': pin.trim()},
+      );
+      return _connectWebSocketTunnel(uri: wsUri, serverName: pcName);
+    } catch (e) {
+      _error = 'Connexion Internet impossible : vérifiez le code ou l’ID du PC.';
+      _connecting = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> _connectWebSocketTunnel({
+    required Uri uri,
+    required String serverName,
+  }) async {
     await disconnect();
     final epoch = ++_connEpoch;
     _connecting = true;
@@ -447,13 +527,6 @@ class RootMoteClient extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final base = cloudUrl.trim().replaceAll(RegExp(r'/+$'), '');
-      final wsBase = base.startsWith('https://')
-          ? base.replaceFirst('https://', 'wss://')
-          : base.startsWith('http://')
-          ? base.replaceFirst('http://', 'ws://')
-          : base;
-      final uri = Uri.parse('$wsBase/ws/client/$deviceId?token=$jwtToken');
       final ch = WebSocketChannel.connect(uri);
       await ch.ready.timeout(const Duration(seconds: 6));
       if (epoch != _connEpoch) {
@@ -544,6 +617,13 @@ class RootMoteClient extends ChangeNotifier {
           pin: t.pin,
         );
       case TransportMode.internet:
+        if (t.guestTarget != null) {
+          return connectCloudGuest(
+            cloudUrl: t.cloudUrl!,
+            target: t.guestTarget!,
+            pin: t.guestPin ?? '',
+          );
+        }
         return connectInternet(
           cloudUrl: t.cloudUrl!,
           jwtToken: t.jwtToken!,
