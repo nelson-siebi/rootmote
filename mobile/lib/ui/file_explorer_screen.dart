@@ -141,12 +141,14 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
 
   Future<void> _uploadToCurrentDir() async {
     if (_currentPath.isEmpty) return;
-    final localPath = await pickLocalFile();
-    if (localPath == null) return;
-    await widget.transfers.startUpload(
-      localPath: localPath,
-      remoteDir: _currentPath,
-    );
+    final paths = await pickLocalFiles();
+    if (paths.isEmpty) return;
+    for (final localPath in paths) {
+      await widget.transfers.startUpload(
+        localPath: localPath,
+        remoteDir: _currentPath,
+      );
+    }
     if (mounted) {
       Navigator.of(context).push(
         MaterialPageRoute(

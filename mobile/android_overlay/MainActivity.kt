@@ -5,13 +5,17 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.app.Activity
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.StrictMode
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.webkit.MimeTypeMap
 import java.io.ByteArrayOutputStream
 import java.io.File
 import android.graphics.Bitmap
@@ -57,8 +61,12 @@ class MainActivity : FlutterActivity() {
     private var pendingCamResult: MethodChannel.Result? = null
     private var pendingPickResult: MethodChannel.Result? = null
     private val pickRequestCode = 4044
+    private var pendingPickMultiResult: MethodChannel.Result? = null
+    private val pickMultiRequestCode = 4046
     private var pendingScreenResult: MethodChannel.Result? = null
     private val screenRequestCode = 4045
+    private var keepAliveChannel: MethodChannel? = null
+    private var mediaReceiver: BroadcastReceiver? = null
 
     private var screenChannel: MethodChannel? = null
     private var mediaProjection: MediaProjection? = null
@@ -146,27 +154,81 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        if (mediaReceiver == null) {
+            mediaReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    val vk = intent?.getIntExtra("vk", 0) ?: 0
+                    if (vk != 0) {
+                        keepAliveChannel?.invokeMethod("mediaKey", vk)
+                    }
+                }
+            }
+            val filter = IntentFilter("com.rootmote.MEDIA_ACTION")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(mediaReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(mediaReceiver, filter)
+            }
+        }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.rootmote/files")
             .setMethodCallHandler { call, result ->
-                if (call.method == "pickFile") {
-                    if (pendingPickResult != null) {
-                        result.success(null)
-                        return@setMethodCallHandler
-                    }
-                    pendingPickResult = result
-                    try {
-                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "*/*"
+                when (call.method) {
+                    "pickFile" -> {
+                        if (pendingPickResult != null) {
+                            result.success(null)
+                            return@setMethodCallHandler
                         }
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, pickRequestCode)
-                    } catch (_: Exception) {
-                        pendingPickResult = null
-                        result.success(null)
+                        pendingPickResult = result
+                        try {
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                            }
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, pickRequestCode)
+                        } catch (_: Exception) {
+                            pendingPickResult = null
+                            result.success(null)
+                        }
                     }
-                } else {
-                    result.notImplemented()
+                    "pickFiles" -> {
+                        if (pendingPickMultiResult != null) {
+                            result.success(emptyList<String>())
+                            return@setMethodCallHandler
+                        }
+                        pendingPickMultiResult = result
+                        try {
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                            }
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, pickMultiRequestCode)
+                        } catch (_: Exception) {
+                            pendingPickMultiResult = null
+                            result.success(emptyList<String>())
+                        }
+                    }
+                    "openFile" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        try {
+                            StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
+                            val f = File(path)
+                            val ext = f.extension.lowercase()
+                            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(Uri.fromFile(f), mime)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(Intent.createChooser(intent, "Ouvrir avec"))
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+                    else -> result.notImplemented()
                 }
             }
 
@@ -234,8 +296,8 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.rootmote/keepalive")
-            .setMethodCallHandler { call, result ->
+        keepAliveChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.rootmote/keepalive")
+        keepAliveChannel?.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "start" -> {
                         val pcName = call.argument<String>("name") ?: "PC"
@@ -262,6 +324,23 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        if (mediaReceiver == null) {
+            mediaReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    val vk = intent?.getIntExtra("vk", 0) ?: 0
+                    if (vk != 0) {
+                        keepAliveChannel?.invokeMethod("mediaKey", vk)
+                    }
+                }
+            }
+            val filter = IntentFilter("com.rootmote.MEDIA_ACTION")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(mediaReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(mediaReceiver, filter)
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, hapticChannelName)
             .setMethodCallHandler { call, result ->
@@ -406,6 +485,25 @@ class MainActivity : FlutterActivity() {
             }
             startScreenCapture(resultCode, data)
             res?.success(true)
+            return
+        }
+        if (requestCode == pickMultiRequestCode) {
+            val res = pendingPickMultiResult
+            pendingPickMultiResult = null
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                res?.success(emptyList<String>())
+                return
+            }
+            val uris = mutableListOf<Uri>()
+            data.clipData?.let { clip ->
+                for (i in 0 until clip.itemCount) {
+                    clip.getItemAt(i).uri?.let { uris.add(it) }
+                }
+            } ?: data.data?.let { uris.add(it) }
+            Thread {
+                val paths = uris.mapNotNull { copyUriToCache(it) }
+                runOnUiThread { res?.success(paths) }
+            }.start()
             return
         }
         if (requestCode != pickRequestCode) return

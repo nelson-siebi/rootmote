@@ -69,6 +69,7 @@ pub struct CloudManager {
     pub auto_accept: AtomicBool,
     pub email: Mutex<Option<String>>,
     pub cloud_url: Mutex<String>,
+    pub last_error: Mutex<Option<String>>,
     pending_prompt: Mutex<Option<(String, oneshot::Sender<bool>)>>,
     task_handle: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -93,6 +94,7 @@ impl CloudManager {
             auto_accept: AtomicBool::new(auto),
             email: Mutex::new(email),
             cloud_url: Mutex::new(url),
+            last_error: Mutex::new(None),
             pending_prompt: Mutex::new(None),
             task_handle: Mutex::new(None),
         })
@@ -262,6 +264,9 @@ pub async fn run_cloud_tunnel(cloud_url: String, token: String, mgr: Arc<CloudMa
         match connect_async(&url).await {
             Ok((ws_stream, _)) => {
                 mgr.connected.store(true, Ordering::Relaxed);
+                if let Ok(mut e) = mgr.last_error.lock() {
+                    *e = None;
+                }
                 info!("[Cloud] Connected — PC '{}' is now online for Internet remote access", mgr.pc_name);
                 let (mut ws_tx, mut ws_rx) = ws_stream.split();
                 let mut rumble_rx = mgr.state.rumble_tx.subscribe();
@@ -367,6 +372,9 @@ pub async fn run_cloud_tunnel(cloud_url: String, token: String, mgr: Arc<CloudMa
             }
             Err(e) => {
                 mgr.connected.store(false, Ordering::Relaxed);
+                if let Ok(mut err) = mgr.last_error.lock() {
+                    *err = Some(e.to_string());
+                }
                 warn!("[Cloud] Connection error ({e}), retrying in 6s...");
             }
         }

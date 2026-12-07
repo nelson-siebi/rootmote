@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/client.dart';
+import '../core/protocol.dart';
 import '../core/theme.dart';
 
 enum _KbTab { direct, pcPad, macros }
@@ -1147,10 +1148,15 @@ class _KeyboardLandscapePageState extends State<_KeyboardLandscapePage> {
                   children: [
                     Expanded(
                       child: GestureDetector(
-                        onTap: () => widget.client.sendMouseClick(MouseBtn.left),
+                        onTap: () {
+                          widget.client.sendMouseButton(MouseBtn.left, true);
+                          widget.client.sendMouseButton(MouseBtn.left, false);
+                        },
                         onDoubleTap: () {
-                          widget.client.sendMouseClick(MouseBtn.left);
-                          widget.client.sendMouseClick(MouseBtn.left);
+                          widget.client.sendMouseButton(MouseBtn.left, true);
+                          widget.client.sendMouseButton(MouseBtn.left, false);
+                          widget.client.sendMouseButton(MouseBtn.left, true);
+                          widget.client.sendMouseButton(MouseBtn.left, false);
                         },
                         onPanUpdate: (d) {
                           widget.client.sendMouseMove(
@@ -1191,7 +1197,8 @@ class _KeyboardLandscapePageState extends State<_KeyboardLandscapePage> {
                               style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                               onPressed: () {
                                 HapticFeedback.lightImpact();
-                                widget.client.sendMouseClick(MouseBtn.left);
+                                widget.client.sendMouseButton(MouseBtn.left, true);
+                                widget.client.sendMouseButton(MouseBtn.left, false);
                               },
                               child: const Text('Clic G', style: TextStyle(fontWeight: FontWeight.w700)),
                             ),
@@ -1202,7 +1209,8 @@ class _KeyboardLandscapePageState extends State<_KeyboardLandscapePage> {
                               style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                               onPressed: () {
                                 HapticFeedback.lightImpact();
-                                widget.client.sendMouseClick(MouseBtn.right);
+                                widget.client.sendMouseButton(MouseBtn.right, true);
+                                widget.client.sendMouseButton(MouseBtn.right, false);
                               },
                               child: const Text('Clic D', style: TextStyle(fontWeight: FontWeight.w700)),
                             ),

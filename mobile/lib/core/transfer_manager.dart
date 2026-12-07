@@ -10,13 +10,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'client.dart';
 
-/// Native Android document picker (no third-party plugin). Returns a local cached path.
+/// Native Android document picker (single or multiple files).
 Future<String?> pickLocalFile() async {
   try {
     return await const MethodChannel('com.rootmote/files')
         .invokeMethod<String>('pickFile');
   } catch (_) {
     return null;
+  }
+}
+
+Future<List<String>> pickLocalFiles() async {
+  try {
+    final res = await const MethodChannel('com.rootmote/files')
+        .invokeMethod<List<dynamic>>('pickFiles');
+    return res?.map((e) => e.toString()).toList() ?? [];
+  } catch (_) {
+    return [];
+  }
+}
+
+Future<bool> openLocalFile(String path) async {
+  try {
+    final ok = await const MethodChannel('com.rootmote/files')
+        .invokeMethod<bool>('openFile', {'path': path});
+    return ok == true;
+  } catch (_) {
+    return false;
   }
 }
 

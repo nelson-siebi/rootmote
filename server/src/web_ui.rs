@@ -202,8 +202,8 @@ pub async fn run_desktop_ui(
       if (clEl) {{
         clEl.textContent = s.cloud_connected
           ? 'Connecté (Internet actif)'
-          : (s.cloud_enabled ? 'Connexion au relais...' : 'Local uniquement');
-        clEl.style.color = s.cloud_connected ? 'var(--sig)' : 'var(--mut)';
+          : (s.cloud_enabled ? (s.cloud_error ? 'Erreur : ' + s.cloud_error : 'Connexion au relais...') : 'Local uniquement');
+        clEl.style.color = s.cloud_connected ? 'var(--sig)' : (s.cloud_error ? '#f87171' : 'var(--mut)');
       }}
       document.getElementById('cloudLoggedOut').style.display = s.cloud_enabled ? 'none' : 'block';
       document.getElementById('cloudLoggedIn').style.display = s.cloud_enabled ? 'block' : 'none';
@@ -454,12 +454,14 @@ pub async fn run_desktop_ui(
                         .map(|m| m.values().copied().collect())
                         .unwrap_or_default();
                     let cl_email = cloud.email.lock().ok().and_then(|g| g.clone());
+                    let cl_err = cloud.last_error.lock().ok().and_then(|g| g.clone());
                     let payload = json!({
                         "connected_count": slots.len(),
                         "slots": slots,
                         "cloud_enabled": cloud.enabled.load(Ordering::Relaxed),
                         "cloud_connected": cloud.connected.load(Ordering::Relaxed),
                         "cloud_email": cl_email,
+                        "cloud_error": cl_err,
                         "cloud_auto_accept": cloud.auto_accept.load(Ordering::Relaxed),
                         "pending_device": cloud.pending_device(),
                     })

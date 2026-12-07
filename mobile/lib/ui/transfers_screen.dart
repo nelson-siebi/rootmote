@@ -32,8 +32,8 @@ class _TransfersScreenState extends State<TransfersScreen> {
   }
 
   Future<void> _pickAndUpload() async {
-    final path = await pickLocalFile();
-    if (path == null) return;
+    final paths = await pickLocalFiles();
+    if (paths.isEmpty) return;
 
     String defaultDir = 'C:\\Users\\Public\\Downloads';
     final rootsList = <Map<String, String>>[];
@@ -110,7 +110,9 @@ class _TransfersScreenState extends State<TransfersScreen> {
       ),
     );
     if (chosenDir == null || chosenDir.isEmpty) return;
-    await widget.manager.startUpload(localPath: path, remoteDir: chosenDir);
+    for (final p in paths) {
+      await widget.manager.startUpload(localPath: p, remoteDir: chosenDir);
+    }
   }
 
   Future<void> _configureMobileDownloadDir() async {
@@ -172,7 +174,32 @@ class _TransfersScreenState extends State<TransfersScreen> {
               t.fileName,
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
             ),
+            if (File(t.localPath).existsSync() &&
+                RegExp(r'\.(png|jpe?g|webp|gif|bmp)$', caseSensitive: false).hasMatch(t.fileName)) ...[
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.file(
+                  File(t.localPath),
+                  height: 170,
+                  width: double.infinity,
+                  fit: BoxFit.contain,
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
+            if (File(t.localPath).existsSync())
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => openLocalFile(t.localPath),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    label: const Text('Prévisualiser / Ouvrir le fichier'),
+                  ),
+                ),
+              ),
             Text(
               'Enregistré sur le téléphone :\n${t.localPath}',
               style: RootMoteTokens.tabular.copyWith(

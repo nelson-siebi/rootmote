@@ -91,6 +91,12 @@ class RootMoteClient extends ChangeNotifier {
 
   /// Starts listening for RootMote PC UDP beacons on port 9878 (1-tap Wi-Fi discovery).
   Future<void> startDiscovery() async {
+    _keepAliveChannel.setMethodCallHandler((call) async {
+      if (call.method == 'mediaKey') {
+        final vk = (call.arguments as num?)?.toInt() ?? 0;
+        if (vk != 0) sendKeyTap(vk);
+      }
+    });
     if (_discoverySocket != null) return;
     try {
       final sock = await RawDatagramSocket.bind(
