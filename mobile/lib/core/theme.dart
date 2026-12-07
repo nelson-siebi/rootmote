@@ -77,6 +77,7 @@ class RootMoteTokens {
       isDark(context) ? surface : lightSurface;
   static Color raisedOf(BuildContext context) =>
       isDark(context) ? surfaceRaised : lightRaised;
+  static Color surfaceRaisedOf(BuildContext context) => raisedOf(context);
   static Color borderOf(BuildContext context) =>
       isDark(context) ? border : lightBorder;
   static Color signalOf(BuildContext context) =>
