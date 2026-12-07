@@ -602,11 +602,29 @@ fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
         true,
     )?;
 
+    let mut pt = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+    let has_cursor =
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt) } != 0;
+    let mon_x = monitor.x();
+    let mon_y = monitor.y();
+    let mon_w = orig_w.max(1) as i32;
+    let mon_h = orig_h.max(1) as i32;
+    let cursor_visible = has_cursor
+        && pt.x >= mon_x
+        && pt.x <= mon_x + mon_w
+        && pt.y >= mon_y
+        && pt.y <= mon_y + mon_h;
+    let cursor_nx = ((pt.x - mon_x) as f64 / orig_w.max(1) as f64).clamp(0.0, 1.0);
+    let cursor_ny = ((pt.y - mon_y) as f64 / orig_h.max(1) as f64).clamp(0.0, 1.0);
+
     Ok(json!({
         "width": orig_w,
         "height": orig_h,
         "stream_w": stream_w,
         "stream_h": stream_h,
+        "cursor_nx": cursor_nx,
+        "cursor_ny": cursor_ny,
+        "cursor_visible": cursor_visible,
         "jpeg_b64": B64.encode(&jpeg_bytes),
     }))
 }

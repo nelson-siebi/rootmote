@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../core/transfer_manager.dart';
 import 'camera_screen.dart';
 import 'file_explorer_screen.dart';
+import 'remote_desktop_screen.dart';
 import 'screen_share_screen.dart';
 import 'system_screen.dart';
 import 'transfers_screen.dart';
@@ -68,6 +69,18 @@ class ToolsHubScreen extends StatelessWidget {
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => TransfersScreen(manager: transfers),
+            ),
+          ),
+        ),
+        _ToolTile(
+          icon: Icons.dashboard_customize_rounded,
+          title: 'Bureau Complet (Écran + Clavier + Souris)',
+          subtitle:
+              'Voir l’écran PC avec curseur + pavé souris (Clic G/D/Scroll), clavier & raccourcis',
+          badge: 'Nouveau',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => RemoteDesktopScreen(client: client),
             ),
           ),
         ),

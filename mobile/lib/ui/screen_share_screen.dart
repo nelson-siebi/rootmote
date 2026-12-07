@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../core/client.dart';
 import '../core/media_bridge.dart';
 import '../core/theme.dart';
+import 'remote_desktop_screen.dart';
 
 enum _ShareDirection { pcToMobile, mobileToPc }
 
@@ -25,6 +26,11 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
 
   // PC -> Mobile state
   Uint8List? _pcFrame;
+  double _streamW = 16;
+  double _streamH = 9;
+  double _cursorNx = 0.5;
+  double _cursorNy = 0.5;
+  bool _cursorVisible = false;
   bool _streamingPc = false;
   int _quality = 55;
   int _maxWidth = 960;
@@ -90,11 +96,20 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
       }, timeout: const Duration(seconds: 8));
       if (!mounted) return;
       if (res['ok'] == true) {
-        final b64 = ((res['data'] as Map<String, dynamic>)['jpeg_b64'] ?? '')
-            .toString();
+        final data = res['data'] as Map<String, dynamic>;
+        final b64 = (data['jpeg_b64'] ?? '').toString();
         if (b64.isNotEmpty) {
           setState(() {
             _pcFrame = base64Decode(b64);
+            _streamW = ((data['stream_w'] as num?)?.toDouble() ?? _streamW)
+                .clamp(1, 8192);
+            _streamH = ((data['stream_h'] as num?)?.toDouble() ?? _streamH)
+                .clamp(1, 8192);
+            if (data['cursor_nx'] is num && data['cursor_ny'] is num) {
+              _cursorNx = (data['cursor_nx'] as num).toDouble().clamp(0.0, 1.0);
+              _cursorNy = (data['cursor_ny'] as num).toDouble().clamp(0.0, 1.0);
+              _cursorVisible = data['cursor_visible'] != false;
+            }
             _pcError = null;
           });
         }
@@ -141,6 +156,11 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
     if (boxSize.width <= 0 || boxSize.height <= 0) return;
     final nx = (localPos.dx / boxSize.width).clamp(0.0, 1.0);
     final ny = (localPos.dy / boxSize.height).clamp(0.0, 1.0);
+    setState(() {
+      _cursorNx = nx;
+      _cursorNy = ny;
+      _cursorVisible = true;
+    });
     widget.client.callRpc({
       'cmd': 'screen.touch_abs',
       'nx': nx,
@@ -250,6 +270,25 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
               title: const Text('Partage d’écran'),
               actions: [
                 if (_dir == _ShareDirection.pcToMobile) ...[
+                  IconButton(
+                    tooltip: 'Bureau Complet (Écran + Clavier + Souris)',
+                    icon: const Icon(Icons.dashboard_customize_rounded),
+                    onPressed: () {
+                      _stopPcStream();
+                      Navigator.of(context)
+                          .push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  RemoteDesktopScreen(client: widget.client),
+                            ),
+                          )
+                          .then((_) {
+                            if (mounted && _dir == _ShareDirection.pcToMobile) {
+                              _startPcStream();
+                            }
+                          });
+                    },
+                  ),
                   IconButton(
                     tooltip: _directTouchMode
                         ? 'Mode Zoom'
@@ -415,40 +454,72 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
             ),
             clipBehavior: Clip.antiAlias,
             child: Center(
-              child: _directTouchMode
-                  ? LayoutBuilder(
-                      builder: (ctx, box) => GestureDetector(
-                        onTapDown: (d) =>
-                            _sendTouch(d.localPosition, box.biggest, 'left'),
-                        onDoubleTapDown: (d) =>
-                            _sendTouch(d.localPosition, box.biggest, 'double'),
-                        onLongPressStart: (d) {
-                          HapticFeedback.mediumImpact();
-                          _sendTouch(d.localPosition, box.biggest, 'right');
-                        },
-                        onPanUpdate: (d) {
-                          // Smooth relative cursor move + absolute sync
-                          widget.client.sendMouseMove(
-                            (d.delta.dx * 1.6).round(),
-                            (d.delta.dy * 1.6).round(),
-                          );
-                        },
-                        child: Image.memory(
+              child: AspectRatio(
+                aspectRatio: (_streamW / _streamH).clamp(0.3, 4.0),
+                child: LayoutBuilder(
+                  builder: (ctx, box) {
+                    final imgWithCursor = Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.memory(
                           _pcFrame!,
                           gaplessPlayback: true,
-                          fit: BoxFit.contain,
+                          fit: BoxFit.fill,
                         ),
-                      ),
-                    )
-                  : InteractiveViewer(
-                      minScale: 1.0,
-                      maxScale: 4.0,
-                      child: Image.memory(
-                        _pcFrame!,
-                        gaplessPlayback: true,
-                        fit: BoxFit.contain,
-                      ),
-                    ),
+                        if (_cursorVisible)
+                          Positioned(
+                            left: (_cursorNx * box.maxWidth).clamp(
+                              0.0,
+                              (box.maxWidth - 4).clamp(0.0, double.infinity),
+                            ),
+                            top: (_cursorNy * box.maxHeight).clamp(
+                              0.0,
+                              (box.maxHeight - 4).clamp(0.0, double.infinity),
+                            ),
+                            child: const IgnorePointer(
+                              child: CustomPaint(
+                                size: Size(16, 22),
+                                painter: PcCursorArrowPainter(),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+
+                    return _directTouchMode
+                        ? GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapDown: (d) =>
+                                _sendTouch(d.localPosition, box.biggest, 'left'),
+                            onDoubleTapDown: (d) => _sendTouch(
+                              d.localPosition,
+                              box.biggest,
+                              'double',
+                            ),
+                            onLongPressStart: (d) {
+                              HapticFeedback.mediumImpact();
+                              _sendTouch(
+                                d.localPosition,
+                                box.biggest,
+                                'right',
+                              );
+                            },
+                            onPanUpdate: (d) {
+                              widget.client.sendMouseMove(
+                                (d.delta.dx * 1.6).round(),
+                                (d.delta.dy * 1.6).round(),
+                              );
+                            },
+                            child: imgWithCursor,
+                          )
+                        : InteractiveViewer(
+                            minScale: 1.0,
+                            maxScale: 4.0,
+                            child: imgWithCursor,
+                          );
+                  },
+                ),
+              ),
             ),
           ),
         ),
