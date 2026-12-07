@@ -522,7 +522,6 @@ fn finish_file_upload(dest_path: &str, expected_sha256: Option<&str>) -> Result<
 
 // --- Phase 4: Bidirectional Screen Sharing & Direct Touch Control ---
 
-#[cfg(target_os = "windows")]
 fn encode_jpeg_under_limit(
     dyn_img: DynamicImage,
     max_width: u32,
