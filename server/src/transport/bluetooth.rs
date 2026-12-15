@@ -106,7 +106,8 @@ mod platform {
                 qs.dwNumberOfCsAddrs = 1;
                 qs.lpcsaBuffer = &mut cs_addr;
                 let sdp_rc = WSASetServiceW(&qs, RNRSERVICE_REGISTER, 0);
-                info!("Bluetooth RFCOMM server listening on channel {} (SDP rc={sdp_rc})", bound_addr.port);
+                let bound_port = bound_addr.port;
+                info!("Bluetooth RFCOMM server listening on channel {bound_port} (SDP rc={sdp_rc})");
             } else {
                 info!("Bluetooth RFCOMM server listening");
             }
