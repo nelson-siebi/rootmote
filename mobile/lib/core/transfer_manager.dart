@@ -369,9 +369,13 @@ class TransferManager extends ChangeNotifier {
     final dirLabel = task.direction == TransferDirection.downloadFromPc
         ? 'Réception'
         : 'Envoi';
+    final kb = task.speedBps / 1024.0;
+    final spd = kb >= 1024
+        ? '${(kb / 1024.0).toStringAsFixed(1)} Mo/s'
+        : '${kb.toStringAsFixed(0)} Ko/s';
     _keepAliveChannel.invokeMethod('updateTransfer', {
       'title': '$dirLabel : ${task.fileName}',
-      'subtitle': '$pct % · ${task.speedLabel}',
+      'subtitle': '$pct % · $spd',
       'progress': pct,
     }).catchError((_) {});
   }

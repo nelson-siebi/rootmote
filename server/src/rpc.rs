@@ -174,7 +174,7 @@ fn get_system_info() -> Value {
 
 fn list_processes() -> Value {
     let mut sys = System::new_all();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All);
     let mut procs: Vec<Value> = sys
         .processes()
         .iter()
@@ -202,7 +202,7 @@ fn kill_process(pid: u32) -> Result<Value, String> {
         return Err("PID invalide".into());
     }
     let mut sys = System::new_all();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All);
     let spid = sysinfo::Pid::from_u32(pid);
     if let Some(p) = sys.process(spid) {
         if p.kill() {
