@@ -367,13 +367,35 @@ pub async fn run_desktop_ui(
       localStorage.setItem('rm_pc_ack_ts', window._rmPendingSetupTs);
     }}
     const btn = document.getElementById('pcUpdateBtn');
+    const sub = document.getElementById('pcUpdateSub');
     btn.disabled = true;
     btn.textContent = 'Téléchargement...';
+    sub.textContent = 'Téléchargement de RootMote-Setup.exe en cours...';
     try {{
       const r = await fetch('/api/update/install', {{ method: 'POST' }});
-      btn.textContent = r.ok ? 'Installation lancée ✓' : 'Erreur';
+      if (!r.ok) {{
+        btn.textContent = 'Erreur';
+        btn.disabled = false;
+        return;
+      }}
+      const pollUpd = setInterval(async () => {{
+        try {{
+          const sr = await fetch('/api/update/status');
+          if (!sr.ok) return;
+          const st = await sr.json();
+          if (st.status) sub.textContent = st.status;
+          if (st.status && st.status.startsWith('Erreur')) {{
+            btn.textContent = 'Réessayer';
+            btn.disabled = false;
+            clearInterval(pollUpd);
+          }} else if (st.status && st.status.includes('Installation')) {{
+            btn.textContent = 'Installation...';
+          }}
+        }} catch (_) {{}}
+      }}, 1000);
     }} catch (_) {{
       btn.textContent = 'Erreur';
+      btn.disabled = false;
     }}
   }}
 
@@ -590,13 +612,27 @@ pub async fn run_desktop_ui(
                         payload
                     );
                     let _ = stream.write_all(resp.as_bytes()).await;
+                } else if path.starts_with("/api/update/status") {
+                    let st_path = std::env::temp_dir().join("rm_update_status.txt");
+                    let msg = std::fs::read_to_string(st_path).unwrap_or_default();
+                    let payload = json!({ "status": msg.trim() }).to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+                        payload.len(),
+                        payload
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
                 } else if path.starts_with("/api/update/install") {
                     #[cfg(target_os = "windows")]
                     {
-                        std::thread::spawn(|| {
-                            let ps = "Invoke-WebRequest -Uri 'https://github.com/nelson-siebi/rootmote/releases/latest/download/RootMote-Setup.exe' -OutFile \"$env:TEMP\\RootMote-Setup.exe\" -UseBasicParsing; Start-Process \"$env:TEMP\\RootMote-Setup.exe\" -ArgumentList '/SILENT','/RESTARTAPPLICATIONS'";
+                        use std::os::windows::process::CommandExt;
+                        let st_path = std::env::temp_dir().join("rm_update_status.txt");
+                        let _ = std::fs::write(&st_path, "Téléchargement de RootMote-Setup.exe...");
+                        std::thread::spawn(move || {
+                            let ps = r#"[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $out = Join-Path $env:TEMP 'RootMote-Setup.exe'; $st = Join-Path $env:TEMP 'rm_update_status.txt'; try { Invoke-WebRequest -Uri 'https://github.com/nelson-siebi/rootmote/releases/latest/download/RootMote-Setup.exe' -OutFile $out -UseBasicParsing; Set-Content -Path $st -Value 'Installation en cours (redémarrage automatique)...'; Start-Process $out -ArgumentList '/SILENT' } catch { Set-Content -Path $st -Value ('Erreur téléchargement : ' + $_.Exception.Message) }"#;
                             let _ = std::process::Command::new("powershell")
                                 .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps])
+                                .creation_flags(0x08000000)
                                 .spawn();
                         });
                     }
