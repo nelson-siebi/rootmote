@@ -594,8 +594,10 @@ class GamepadControlItem {
   String action; // a, b, x, y, lb, rb, lt, rt, start, back, guide, stickL, stickR, dpad, cluster, wheel
   double x; // 0..1 normalized center X
   double y; // 0..1 normalized center Y
-  double w; // 0.06..0.55 normalized width
-  double h; // 0.08..0.9 normalized height
+  double w; // 0.04..0.55 normalized width
+  double h; // 0.05..0.9 normalized height
+  double innerScale; // 0.5..1.5 inner element scale
+  double spacing; // 0..16 inner padding/margin
   int colorHex;
 
   GamepadControlItem({
@@ -607,6 +609,8 @@ class GamepadControlItem {
     required this.y,
     required this.w,
     required this.h,
+    this.innerScale = 1.0,
+    this.spacing = 2.0,
     this.colorHex = 0xFF00E599,
   });
 
@@ -619,6 +623,8 @@ class GamepadControlItem {
     'y': y,
     'w': w,
     'h': h,
+    'innerScale': innerScale,
+    'spacing': spacing,
     'colorHex': colorHex,
   };
 
@@ -631,6 +637,8 @@ class GamepadControlItem {
     y: (j['y'] as num?)?.toDouble() ?? 0.5,
     w: (j['w'] as num?)?.toDouble() ?? 0.14,
     h: (j['h'] as num?)?.toDouble() ?? 0.20,
+    innerScale: (j['innerScale'] as num?)?.toDouble() ?? 1.0,
+    spacing: (j['spacing'] as num?)?.toDouble() ?? 2.0,
     colorHex: (j['colorHex'] as num?)?.toInt() ?? 0xFF00E599,
   );
 
@@ -1079,13 +1087,24 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
     double cw,
     double ch,
   ) {
-    final pxW = (item.w * cw).clamp(44.0, cw * 0.75).toDouble();
-    final pxH = (item.h * ch).clamp(36.0, ch * 0.92).toDouble();
+    final pxW = (item.w * cw).clamp(28.0, cw * 0.75).toDouble();
+    final pxH = (item.h * ch).clamp(26.0, ch * 0.92).toDouble();
     final left = (item.x * cw - pxW / 2).clamp(0.0, math.max(0.0, cw - pxW)).toDouble();
     final top = (item.y * ch - pxH / 2).clamp(0.0, math.max(0.0, ch - pxH)).toDouble();
     final isSelected = _editMode && _selectedId == item.id;
 
-    Widget child = _renderControl(item, isPs, pxW, pxH);
+    Widget child = Padding(
+      padding: EdgeInsets.all(item.spacing),
+      child: Transform.scale(
+        scale: item.innerScale,
+        child: _renderControl(
+          item,
+          isPs,
+          math.max(18.0, pxW - item.spacing * 2),
+          math.max(18.0, pxH - item.spacing * 2),
+        ),
+      ),
+    );
     if (_editMode) {
       child = AbsorbPointer(child: child);
       child = GestureDetector(
@@ -1127,8 +1146,8 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                 child: GestureDetector(
                   onPanUpdate: (d) {
                     setState(() {
-                      item.w = (item.w + d.delta.dx / cw).clamp(0.06, 0.55);
-                      item.h = (item.h + d.delta.dy / ch).clamp(0.08, 0.88);
+                      item.w = (item.w + d.delta.dx / cw).clamp(0.04, 0.55);
+                      item.h = (item.h + d.delta.dy / ch).clamp(0.05, 0.88);
                     });
                   },
                   child: Container(
@@ -1239,6 +1258,8 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
     var action = item.action;
     var w = item.w;
     var h = item.h;
+    var innerScale = item.innerScale;
+    var spacing = item.spacing;
 
     const actions = [
       ('a', 'Bouton A / Croix (Nitro)'),
@@ -1361,8 +1382,8 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                 ],
                 Text('Largeur (${(w * 100).round()}%)', style: const TextStyle(fontSize: 12)),
                 Slider(
-                  value: w,
-                  min: 0.06,
+                  value: w.clamp(0.04, 0.55),
+                  min: 0.04,
                   max: 0.55,
                   onChanged: (v) {
                     setM(() => w = v);
@@ -1371,12 +1392,33 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                 ),
                 Text('Hauteur (${(h * 100).round()}%)', style: const TextStyle(fontSize: 12)),
                 Slider(
-                  value: h,
-                  min: 0.08,
+                  value: h.clamp(0.05, 0.88),
+                  min: 0.05,
                   max: 0.88,
                   onChanged: (v) {
                     setM(() => h = v);
                     setState(() => item.h = v);
+                  },
+                ),
+                Text('Taille boutons intérieurs (${(innerScale * 100).round()}%)', style: const TextStyle(fontSize: 12)),
+                Slider(
+                  value: innerScale.clamp(0.5, 1.5),
+                  min: 0.5,
+                  max: 1.5,
+                  onChanged: (v) {
+                    setM(() => innerScale = v);
+                    setState(() => item.innerScale = v);
+                  },
+                ),
+                Text('Espacement / Marge (${spacing.round()} px)', style: const TextStyle(fontSize: 12)),
+                Slider(
+                  value: spacing.clamp(0.0, 16.0),
+                  min: 0.0,
+                  max: 16.0,
+                  divisions: 16,
+                  onChanged: (v) {
+                    setM(() => spacing = v);
+                    setState(() => item.spacing = v);
                   },
                 ),
                 const SizedBox(height: 6),

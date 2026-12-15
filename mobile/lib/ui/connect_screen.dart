@@ -564,18 +564,36 @@ class _ConnectScreenState extends State<ConnectScreen> {
                             tooltip: 'Rafraîchir Wi-Fi',
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                            icon: const Icon(Icons.refresh_rounded, size: 18),
-                            onPressed: client.restartDiscovery,
+                            icon: client.isDiscovering
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.refresh_rounded, size: 18),
+                            onPressed: client.isDiscovering ? null : client.restartDiscovery,
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
-                      ...pcs.map(
-                        (pc) => Padding(
+                      ...pcs.map((pc) {
+                        final thumb = client.getCachedThumb(pc.ip);
+                        return Padding(
                           padding: const EdgeInsets.only(bottom: 10),
                           child: Row(
                             children: [
-                              const Icon(Icons.computer_rounded, size: 28),
+                              if (thumb != null)
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.memory(
+                                    thumb,
+                                    width: 56,
+                                    height: 36,
+                                    fit: BoxFit.cover,
+                                  ),
+                                )
+                              else
+                                const Icon(Icons.computer_rounded, size: 28),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
@@ -608,12 +626,20 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                         pin: pc.pin,
                                         serverName: pc.name,
                                       ),
-                                child: const Text('Connecter'),
+                                child: client.isConnecting
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Text('Connecter'),
                               ),
                             ],
                           ),
-                        ),
-                      ),
+                        );
+                      }),
                     ],
                   ),
           ),
@@ -739,96 +765,113 @@ class _ConnectScreenState extends State<ConnectScreen> {
               ],
             )
           else ...[
-            Row(
+            Builder(
+              builder: (context) {
+                final onlineDevices = cloud.devices.where((d) => d.online).toList();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.public_rounded, size: 16, color: Color(0xFF38BDF8)),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Mes PC par Internet (${cloud.devices.length})',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF38BDF8),
+                    Row(
+                      children: [
+                        const Icon(Icons.public_rounded, size: 16, color: Color(0xFF38BDF8)),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'PC disponibles par Internet (${onlineDevices.length})',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF38BDF8),
+                            ),
+                          ),
                         ),
-                      ),
+                        IconButton(
+                          tooltip: 'Actualiser Cloud',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          onPressed: cloud.fetchDevices,
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      tooltip: 'Actualiser Cloud',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                      icon: const Icon(Icons.refresh_rounded, size: 18),
-                      onPressed: cloud.fetchDevices,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (cloud.devices.isEmpty)
-                  Text(
-                    'Aucun PC en ligne sur ce compte. Ouvrez RootMote sur votre PC et connectez-vous dans « Connexion Internet ».',
-                    style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondaryOf(context)),
-                  )
-                else
-                  ...cloud.devices.map(
-                    (dev) => Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.computer_rounded,
-                            size: 26,
-                            color: dev.online
-                                ? RootMoteTokens.signal
-                                : RootMoteTokens.textMuted,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  dev.name,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
+                    const SizedBox(height: 8),
+                    if (onlineDevices.isEmpty)
+                      Text(
+                        'Aucun PC en ligne actuellement. Ouvrez RootMote sur votre PC dans « Connexion Internet ».',
+                        style: TextStyle(fontSize: 12, color: RootMoteTokens.textSecondaryOf(context)),
+                      )
+                    else
+                      ...onlineDevices.map((dev) {
+                        final thumb = client.getCachedThumb(dev.id);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              if (thumb != null)
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.memory(
+                                    thumb,
+                                    width: 54,
+                                    height: 34,
+                                    fit: BoxFit.cover,
                                   ),
+                                )
+                              else
+                                Icon(
+                                  Icons.computer_rounded,
+                                  size: 26,
+                                  color: RootMoteTokens.signal,
                                 ),
-                                Text(
-                                  '${dev.os} · ${dev.online ? "En ligne" : "Hors ligne"}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: dev.online
-                                        ? RootMoteTokens.signal
-                                        : RootMoteTokens.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (dev.online)
-                            FilledButton(
-                              onPressed: client.isConnecting
-                                  ? null
-                                  : () => client.connectInternet(
-                                      cloudUrl: cloud.cloudUrl,
-                                      jwtToken: cloud.token!,
-                                      deviceId: dev.id,
-                                      serverName: dev.name,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      dev.name,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
-                              child: const Text('Connecter'),
-                            )
-                          else
-                            const Text(
-                              'Hors ligne',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: RootMoteTokens.textMuted,
+                                    Text(
+                                      '${dev.os} · En ligne',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: RootMoteTokens.signal,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
+                              FilledButton(
+                                onPressed: client.isConnecting
+                                    ? null
+                                    : () => client.connectInternet(
+                                        cloudUrl: cloud.cloudUrl,
+                                        jwtToken: cloud.token!,
+                                        deviceId: dev.id,
+                                        serverName: dev.name,
+                                      ),
+                                child: client.isConnecting
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Text('Connecter'),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                  ],
+                );
+              },
+            ),
           ],
           const SizedBox(height: 10),
           Container(

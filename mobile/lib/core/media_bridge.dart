@@ -28,6 +28,7 @@ class MobileMediaBridge extends ChangeNotifier {
   bool streamingMobileCamera = false;
   bool _sendingCamFrame = false;
   bool _autoStartedCamera = false;
+  bool _autoStartedScreen = false;
   bool frontCam = false;
   bool torchOn = false;
   Uint8List? localCameraPreview;
@@ -63,6 +64,14 @@ class MobileMediaBridge extends ChangeNotifier {
       } else if (!reqCam && streamingMobileCamera && _autoStartedCamera) {
         _autoStartedCamera = false;
         await stopMobileCamera();
+      }
+      final reqScreen = data['req_screen'] == true;
+      if (reqScreen && !sharingMobileScreen) {
+        final ok = await startMobileScreen();
+        if (ok) _autoStartedScreen = true;
+      } else if (!reqScreen && sharingMobileScreen && _autoStartedScreen) {
+        _autoStartedScreen = false;
+        await stopMobileScreen();
       }
     } catch (_) {}
   }

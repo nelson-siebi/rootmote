@@ -50,6 +50,8 @@ struct RpcCommand {
     ny: Option<f64>,
     #[serde(default)]
     jpeg_b64: Option<String>,
+    #[serde(default)]
+    pid: Option<u32>,
 }
 
 /// Executes a Phase 2/3/4 RPC command (Files, Transfers, System, Clipboard, Power, Screen)
@@ -66,6 +68,8 @@ pub fn handle_rpc(
 
     let result: Result<Value, String> = match req.cmd.as_str() {
         "sys.info" => Ok(get_system_info()),
+        "system.processes" => Ok(list_processes()),
+        "system.kill_process" => kill_process(req.pid.unwrap_or(0)),
         "sys.power" => handle_power(req.action.as_deref().unwrap_or("")),
         "clipboard.get" => get_clipboard().map(|t| json!({ "text": t })),
         "clipboard.set" => set_clipboard(req.text.as_deref().unwrap_or("")).map(|_| json!({})),
@@ -166,6 +170,47 @@ fn get_system_info() -> Value {
         "uptime_secs": uptime_secs,
         "disks": disk_list,
     })
+}
+
+fn list_processes() -> Value {
+    let mut sys = System::new_all();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    let mut procs: Vec<Value> = sys
+        .processes()
+        .iter()
+        .map(|(pid, p)| {
+            let mem_mb = (p.memory() as f64) / 1_048_576.0;
+            json!({
+                "pid": pid.as_u32(),
+                "name": p.name().to_string_lossy().to_string(),
+                "cpu": (p.cpu_usage() * 10.0).round() / 10.0,
+                "mem_mb": (mem_mb * 10.0).round() / 10.0,
+            })
+        })
+        .collect();
+    procs.sort_by(|a, b| {
+        let ma = a.get("mem_mb").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let mb = b.get("mem_mb").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        mb.partial_cmp(&ma).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    procs.truncate(60);
+    json!({ "processes": procs })
+}
+
+fn kill_process(pid: u32) -> Result<Value, String> {
+    if pid == 0 {
+        return Err("PID invalide".into());
+    }
+    let mut sys = System::new_all();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    let spid = sysinfo::Pid::from_u32(pid);
+    if let Some(p) = sys.process(spid) {
+        if p.kill() {
+            return Ok(json!({ "killed": pid }));
+        }
+        return Err(format!("Impossible d'arrêter le processus {pid} (droits insuffisants)."));
+    }
+    Err(format!("Processus {pid} introuvable."))
 }
 
 fn handle_power(action: &str) -> Result<Value, String> {

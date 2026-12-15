@@ -146,6 +146,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
         if (b64.isNotEmpty) {
           setState(() {
             _pcFrame = base64Decode(b64);
+            widget.client.saveThumb(widget.client.currentThumbKey, _pcFrame!);
             _streamW = ((data['stream_w'] as num?)?.toDouble() ?? _streamW)
                 .clamp(1, 8192);
             _streamH = ((data['stream_h'] as num?)?.toDouble() ?? _streamH)

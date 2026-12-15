@@ -183,8 +183,12 @@ pub async fn run_desktop_ui(
           <div class="tools-grid">
             <div class="tool-card">
               <strong>Écran Mobile Live</strong>
-              <span class="hint" style="margin:0;">Affichez et pilotez l'écran du téléphone depuis le PC.</span>
-              <a href="/mirror" class="btn">Ouvrir le miroir →</a>
+              <span class="hint" style="margin:0;">Aperçu direct de votre téléphone connecté.</span>
+              <img id="dashScreenThumb" src="" alt="Aperçu mobile" style="display:none;width:100%;max-height:160px;object-fit:contain;border-radius:8px;background:#000;border:1px solid var(--border);" />
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn" style="padding:5px 10px;font-size:12px;background:var(--sig);color:var(--sig-ink);border:0;" onclick="requestDashMirror()">Prévisualiser ici</button>
+                <a href="/mirror" class="btn">Plein écran →</a>
+              </div>
             </div>
             <div class="tool-card">
               <strong>Caméra Mobile (OBS / VLC)</strong>
@@ -315,6 +319,13 @@ pub async fn run_desktop_ui(
     lbl.textContent = 'Enregistré ✓';
     setTimeout(() => {{ lbl.textContent = ''; }}, 2000);
     pollStatus();
+  }}
+
+  function requestDashMirror() {{
+    fetch('/api/mirror/request?active=1', {{ method: 'POST' }});
+    const img = document.getElementById('dashScreenThumb');
+    img.src = '/api/mobile_screen.mjpeg?t=' + Date.now();
+    img.style.display = 'block';
   }}
 
   async function resolvePending(allow) {{
@@ -631,6 +642,28 @@ pub async fn run_desktop_ui(
                     let active = !path.contains("active=0");
                     med.requested_mobile_screen.store(active, Ordering::Relaxed);
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                } else if path.starts_with("/api/mobile_screen.mjpeg") {
+                    med.requested_mobile_screen.store(true, Ordering::Relaxed);
+                    let hdr = b"HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=rootmote_frame\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+                    if stream.write_all(hdr).await.is_err() {
+                        return;
+                    }
+                    loop {
+                        let bytes = med.mobile_screen_jpeg.read().map(|g| g.clone()).unwrap_or_default();
+                        if !bytes.is_empty() {
+                            let part_hdr = format!(
+                                "--rootmote_frame\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
+                                bytes.len()
+                            );
+                            if stream.write_all(part_hdr.as_bytes()).await.is_err()
+                                || stream.write_all(&bytes).await.is_err()
+                                || stream.write_all(b"\r\n").await.is_err()
+                            {
+                                break;
+                            }
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(65)).await;
+                    }
                 } else if path.starts_with("/api/mobile_camera.mjpeg") {
                     let hdr = b"HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=rootmote_frame\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
                     if stream.write_all(hdr).await.is_err() {
@@ -684,6 +717,7 @@ pub async fn run_desktop_ui(
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else {
                     let page = if path.starts_with("/mirror") {
+                        med.requested_mobile_screen.store(true, Ordering::Relaxed);
                         &m_html
                     } else if path.starts_with("/camera") {
                         med.requested_mobile_camera.store(true, Ordering::Relaxed);

@@ -94,9 +94,21 @@ impl TunnelRegistry {
         let (mut ws_tx, mut ws_rx) = socket.split();
 
         let send_task = tokio::spawn(async move {
-            while let Some(bytes) = to_pc_rx.recv().await {
-                if ws_tx.send(Message::Binary(bytes)).await.is_err() {
-                    break;
+            let mut hb = tokio::time::interval(std::time::Duration::from_secs(20));
+            hb.tick().await;
+            loop {
+                tokio::select! {
+                    msg = to_pc_rx.recv() => {
+                        let Some(bytes) = msg else { break; };
+                        if ws_tx.send(Message::Binary(bytes)).await.is_err() {
+                            break;
+                        }
+                    }
+                    _ = hb.tick() => {
+                        if ws_tx.send(Message::Ping(vec![])).await.is_err() {
+                            break;
+                        }
+                    }
                 }
             }
         });
@@ -246,9 +258,21 @@ impl TunnelRegistry {
         let (mut ws_tx, mut ws_rx) = socket.split();
 
         let send_task = tokio::spawn(async move {
-            while let Some(bytes) = to_client_rx.recv().await {
-                if ws_tx.send(Message::Binary(bytes)).await.is_err() {
-                    break;
+            let mut hb = tokio::time::interval(std::time::Duration::from_secs(20));
+            hb.tick().await;
+            loop {
+                tokio::select! {
+                    msg = to_client_rx.recv() => {
+                        let Some(bytes) = msg else { break; };
+                        if ws_tx.send(Message::Binary(bytes)).await.is_err() {
+                            break;
+                        }
+                    }
+                    _ = hb.tick() => {
+                        if ws_tx.send(Message::Ping(vec![])).await.is_err() {
+                            break;
+                        }
+                    }
                 }
             }
         });

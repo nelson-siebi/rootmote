@@ -88,9 +88,16 @@ class RootMoteClient extends ChangeNotifier {
   }
 
   Future<void> restartDiscovery() async {
+    _isDiscovering = true;
+    _discovered.clear();
+    notifyListeners();
     _discoverySocket?.close();
     _discoverySocket = null;
     await startDiscovery();
+    Future.delayed(const Duration(seconds: 2), () {
+      _isDiscovering = false;
+      notifyListeners();
+    });
   }
 
   /// Starts listening for RootMote PC UDP beacons on port 9878 (1-tap Wi-Fi discovery).
@@ -156,6 +163,8 @@ class RootMoteClient extends ChangeNotifier {
   int _connEpoch = 0;
   bool _connected = false;
   bool _connecting = false;
+  bool _isDiscovering = false;
+  final Map<String, Uint8List> _thumbs = {};
   String _serverName = '';
   String? _error;
   int _pingMs = 0;
@@ -172,7 +181,35 @@ class RootMoteClient extends ChangeNotifier {
   String? get connectedHost => _lastTarget?.host;
   bool get isConnected => _connected;
   bool get isConnecting => _connecting;
+  bool get isDiscovering => _isDiscovering;
   String get serverName => _serverName;
+
+  Uint8List? getCachedThumb(String key) {
+    final safe = key.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    if (_thumbs.containsKey(safe)) return _thumbs[safe];
+    try {
+      final f = File('${Directory.systemTemp.path}/rm_thumb_$safe.jpg');
+      if (f.existsSync()) {
+        final bytes = f.readAsBytesSync();
+        _thumbs[safe] = bytes;
+        return bytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  void saveThumb(String key, Uint8List jpeg) {
+    if (jpeg.isEmpty) return;
+    final safe = key.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    _thumbs[safe] = jpeg;
+    try {
+      File('${Directory.systemTemp.path}/rm_thumb_$safe.jpg')
+          .writeAsBytes(jpeg, flush: false);
+    } catch (_) {}
+  }
+
+  String get currentThumbKey =>
+      _lastTarget?.deviceId ?? _lastTarget?.host ?? _serverName;
   String? get error => _error;
   static const List<String> _callsigns = [
     'Nova',
@@ -526,60 +563,69 @@ class RootMoteClient extends ChangeNotifier {
     _error = null;
     notifyListeners();
 
-    try {
-      final ch = WebSocketChannel.connect(uri);
-      await ch.ready.timeout(const Duration(seconds: 6));
-      if (epoch != _connEpoch) {
-        await ch.sink.close();
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      try {
+        final ch = WebSocketChannel.connect(uri);
+        await ch.ready.timeout(const Duration(seconds: 6));
+        if (epoch != _connEpoch) {
+          await ch.sink.close();
+          return false;
+        }
+
+        _ws = ch;
+        _rxBuffer.clear();
+        _helloCompleter = Completer<HelloAck>();
+
+        ch.stream.listen(
+          (data) {
+            if (epoch == _connEpoch && data is List<int>) {
+              _onStreamData(Uint8List.fromList(data));
+            }
+          },
+          onError: (e) {
+            if (epoch != _connEpoch) return;
+            _error = 'Tunnel Internet interrompu : $e';
+            disconnect();
+          },
+          onDone: () {
+            if (epoch != _connEpoch) return;
+            if (_connected) disconnect();
+          },
+        );
+
+        final hello = ProtocolCodec.wrapFramed(
+          ProtocolCodec.encodeHello(pin: 0, deviceName: _playerName),
+        );
+        ch.sink.add(hello);
+
+        final ack = await _helloCompleter!.future.timeout(
+          const Duration(seconds: 5),
+        );
+
+        _capabilities = ack.capabilities;
+        _mode = TransportMode.internet;
+        _serverName = serverName;
+        _connected = true;
+        _connecting = false;
+        _lastPongAt = DateTime.now();
+        _startPingLoop();
+        _keepAliveChannel.invokeMethod('start', {'name': serverName}).catchError((_) {});
+        notifyListeners();
+        return true;
+      } catch (e) {
+        if (attempt < 2 && epoch == _connEpoch) {
+          await _ws?.sink.close().catchError((_) {});
+          _ws = null;
+          await Future.delayed(const Duration(milliseconds: 550));
+          continue;
+        }
+        _error = 'Connexion Internet impossible : vérifiez que le PC est en ligne sur le relais.';
+        _connecting = false;
+        await disconnect();
         return false;
       }
-
-      _ws = ch;
-      _rxBuffer.clear();
-      _helloCompleter = Completer<HelloAck>();
-
-      ch.stream.listen(
-        (data) {
-          if (epoch == _connEpoch && data is List<int>) {
-            _onStreamData(Uint8List.fromList(data));
-          }
-        },
-        onError: (e) {
-          if (epoch != _connEpoch) return;
-          _error = 'Tunnel Internet interrompu : $e';
-          disconnect();
-        },
-        onDone: () {
-          if (epoch != _connEpoch) return;
-          if (_connected) disconnect();
-        },
-      );
-
-      final hello = ProtocolCodec.wrapFramed(
-        ProtocolCodec.encodeHello(pin: 0, deviceName: _playerName),
-      );
-      ch.sink.add(hello);
-
-      final ack = await _helloCompleter!.future.timeout(
-        const Duration(seconds: 5),
-      );
-
-      _capabilities = ack.capabilities;
-      _mode = TransportMode.internet;
-      _serverName = serverName;
-      _connected = true;
-      _connecting = false;
-      _lastPongAt = DateTime.now();
-      _startPingLoop();
-      _keepAliveChannel.invokeMethod('start', {'name': serverName}).catchError((_) {});
-      notifyListeners();
-      return true;
-    } catch (e) {
-      _error = 'Connexion Internet impossible : vérifiez que le PC est en ligne sur le relais.';
-      _connecting = false;
-      await disconnect();
-      return false;
     }
+    return false;
   }
 
   bool get canAutoReconnect => !_userDisconnected && _lastTarget != null;

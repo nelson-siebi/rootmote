@@ -40,6 +40,16 @@ Future<bool> openLocalFile(String path) async {
   }
 }
 
+Future<bool> shareLocalFile(String path) async {
+  try {
+    final ok = await const MethodChannel('com.rootmote/files')
+        .invokeMethod<bool>('shareFile', {'path': path});
+    return ok == true;
+  } catch (_) {
+    return false;
+  }
+}
+
 enum TransferDirection { downloadFromPc, uploadToPc }
 
 enum TransferStatus {
@@ -352,11 +362,33 @@ class TransferManager extends ChangeNotifier {
     }
   }
 
+  static const _keepAliveChannel = MethodChannel('com.rootmote/keepalive');
+
+  void _updateNotifProgress(TransferTask task) {
+    final pct = (task.progress * 100).round().clamp(0, 100);
+    final dirLabel = task.direction == TransferDirection.downloadFromPc
+        ? 'Réception'
+        : 'Envoi';
+    _keepAliveChannel.invokeMethod('updateTransfer', {
+      'title': '$dirLabel : ${task.fileName}',
+      'subtitle': '$pct % · ${task.speedLabel}',
+      'progress': pct,
+    }).catchError((_) {});
+  }
+
+  void _clearNotifProgress() {
+    _keepAliveChannel.invokeMethod('clearTransfer').catchError((_) {});
+  }
+
   Future<bool> _tryFastWifiDownload(TransferTask task, String host) async {
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 2);
     try {
+      final partFile = File('${task.localPath}.rootmote.part');
+      final existingOffset = await partFile.exists() ? await partFile.length() : 0;
+      task.transferredBytes = existingOffset;
+
       final uri = Uri.parse(
-        'http://$host:9880/download?path=${Uri.encodeQueryComponent(task.remotePath)}',
+        'http://$host:9880/download?path=${Uri.encodeQueryComponent(task.remotePath)}&offset=$existingOffset',
       );
       final req = await http.getUrl(uri);
       final resp = await req.close();
@@ -364,34 +396,50 @@ class TransferManager extends ChangeNotifier {
         http.close(force: true);
         return false;
       }
-      if (resp.contentLength > 0) task.totalBytes = resp.contentLength;
-      final outFile = File(task.localPath);
-      final sink = outFile.openWrite();
+      if (resp.contentLength > 0) {
+        task.totalBytes = existingOffset + resp.contentLength;
+      }
+      final sink = partFile.openWrite(mode: FileMode.append);
       var windowBytes = 0;
       var windowStart = DateTime.now();
       await for (final chunk in resp) {
         if (task._cancelRequested || task._pauseRequested) {
+          await sink.flush();
           await sink.close();
           http.close(force: true);
-          return false;
+          if (task._cancelRequested) {
+            if (await partFile.exists()) await partFile.delete();
+            task.status = TransferStatus.cancelled;
+          } else {
+            task.status = TransferStatus.paused;
+          }
+          task.speedBps = 0;
+          _clearNotifProgress();
+          notifyListeners();
+          return true;
         }
         sink.add(chunk);
         task.transferredBytes += chunk.length;
         windowBytes += chunk.length;
         final elapsedMs = DateTime.now().difference(windowStart).inMilliseconds;
-        if (elapsedMs >= 250) {
+        if (elapsedMs >= 300) {
           task.speedBps = (windowBytes * 1000.0) / elapsedMs;
           windowBytes = 0;
           windowStart = DateTime.now();
+          _updateNotifProgress(task);
           notifyListeners();
         }
       }
       await sink.flush();
       await sink.close();
       http.close();
+      final finalFile = File(task.localPath);
+      if (await finalFile.exists()) await finalFile.delete();
+      await partFile.rename(task.localPath);
       task.shaVerified = true;
       task.speedBps = 0;
       task.status = TransferStatus.completed;
+      _clearNotifProgress();
       notifyListeners();
       return true;
     } catch (_) {
@@ -403,26 +451,35 @@ class TransferManager extends ChangeNotifier {
   Future<bool> _tryFastWifiUpload(TransferTask task, File file, String host) async {
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 2);
     try {
+      final offset = task.transferredBytes.clamp(0, task.totalBytes);
+      final remainingBytes = (task.totalBytes - offset).clamp(0, task.totalBytes);
       final uri = Uri.parse(
-        'http://$host:9880/upload?path=${Uri.encodeQueryComponent(task.remotePath)}',
+        'http://$host:9880/upload?path=${Uri.encodeQueryComponent(task.remotePath)}&offset=$offset',
       );
       final req = await http.postUrl(uri);
-      req.contentLength = task.totalBytes;
+      req.contentLength = remainingBytes;
       var windowBytes = 0;
       var windowStart = DateTime.now();
-      await for (final chunk in file.openRead()) {
+      await for (final chunk in file.openRead(offset)) {
         if (task._cancelRequested || task._pauseRequested) {
           http.close(force: true);
-          return false;
+          task.status = task._cancelRequested
+              ? TransferStatus.cancelled
+              : TransferStatus.paused;
+          task.speedBps = 0;
+          _clearNotifProgress();
+          notifyListeners();
+          return true;
         }
         req.add(chunk);
         task.transferredBytes += chunk.length;
         windowBytes += chunk.length;
         final elapsedMs = DateTime.now().difference(windowStart).inMilliseconds;
-        if (elapsedMs >= 250) {
+        if (elapsedMs >= 300) {
           task.speedBps = (windowBytes * 1000.0) / elapsedMs;
           windowBytes = 0;
           windowStart = DateTime.now();
+          _updateNotifProgress(task);
           notifyListeners();
         }
       }
@@ -433,6 +490,7 @@ class TransferManager extends ChangeNotifier {
         task.shaVerified = true;
         task.speedBps = 0;
         task.status = TransferStatus.completed;
+        _clearNotifProgress();
         notifyListeners();
         return true;
       }

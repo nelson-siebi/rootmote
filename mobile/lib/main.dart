@@ -293,6 +293,31 @@ class _RootMoteHomeState extends State<RootMoteHome>
           ],
         ),
         actions: [
+          ListenableBuilder(
+            listenable: _transfers,
+            builder: (ctx, _) {
+              final activeCount = _transfers.tasks
+                  .where(
+                    (t) =>
+                        t.status == TransferStatus.running ||
+                        t.status == TransferStatus.verifying,
+                  )
+                  .length;
+              return IconButton(
+                tooltip: 'Transferts & Historique',
+                icon: Badge(
+                  isLabelVisible: activeCount > 0,
+                  label: Text('$activeCount'),
+                  child: const Icon(Icons.swap_vert_circle_outlined),
+                ),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => TransfersScreen(manager: _transfers),
+                  ),
+                ),
+              );
+            },
+          ),
           if (_client.isConnected) ...[
             Center(
               child: Container(

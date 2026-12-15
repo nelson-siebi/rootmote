@@ -19,6 +19,9 @@ class _SystemScreenState extends State<SystemScreen> {
   String? _error;
   bool _loading = true;
   String _clipboardPreview = '';
+  List<Map<String, dynamic>> _processes = [];
+  String _procFilter = '';
+  bool _loadingProcs = false;
   Timer? _timer;
 
   @override
@@ -49,6 +52,60 @@ class _SystemScreenState extends State<SystemScreen> {
         _error = (res['error'] ?? 'Erreur système').toString();
       }
     });
+    if (!silent) _loadProcesses();
+  }
+
+  Future<void> _loadProcesses() async {
+    if (_loadingProcs) return;
+    setState(() => _loadingProcs = true);
+    final res = await widget.client.callRpc({'cmd': 'system.processes'});
+    if (!mounted) return;
+    setState(() {
+      _loadingProcs = false;
+      if (res['ok'] == true) {
+        final raw =
+            ((res['data'] as Map<String, dynamic>)['processes'] as List<dynamic>?) ??
+                [];
+        _processes = raw.cast<Map<String, dynamic>>();
+      }
+    });
+  }
+
+  Future<void> _killProcess(int pid, String name) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Arrêter $name ?'),
+        content: Text('Terminer le processus (PID $pid) sur le PC ?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: RootMoteTokens.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Arrêter'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    final res = await widget.client.callRpc({
+      'cmd': 'system.kill_process',
+      'pid': pid,
+    });
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          res['ok'] == true
+              ? 'Processus $name arrêté.'
+              : (res['error'] ?? 'Erreur').toString(),
+        ),
+      ),
+    );
+    if (res['ok'] == true) _loadProcesses();
   }
 
   Future<void> _pullClipboard() async {
@@ -400,6 +457,108 @@ class _SystemScreenState extends State<SystemScreen> {
                     ),
                   ],
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: RootMoteTokens.surfaceOf(context),
+              borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
+              border: Border.all(color: RootMoteTokens.borderOf(context)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Processus en cours',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Actualiser processus',
+                      icon: _loadingProcs
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded, size: 20),
+                      onPressed: _loadProcesses,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  onChanged: (v) => setState(() => _procFilter = v.trim().toLowerCase()),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: 'Filtrer (ex: chrome, node, code...)',
+                    prefixIcon: Icon(Icons.search_rounded, size: 18),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ..._processes
+                    .where(
+                      (p) =>
+                          _procFilter.isEmpty ||
+                          (p['name'] ?? '')
+                              .toString()
+                              .toLowerCase()
+                              .contains(_procFilter),
+                    )
+                    .take(20)
+                    .map(
+                      (p) => Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    (p['name'] ?? '').toString(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Text(
+                                    'PID ${p['pid']} · ${p['mem_mb']} Mo · CPU ${p['cpu']}%',
+                                    style: RootMoteTokens.tabular.copyWith(
+                                      fontSize: 11,
+                                      color: RootMoteTokens.textSecondaryOf(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Arrêter',
+                              icon: const Icon(
+                                Icons.stop_circle_outlined,
+                                color: RootMoteTokens.danger,
+                                size: 20,
+                              ),
+                              onPressed: () => _killProcess(
+                                (p['pid'] as num).toInt(),
+                                (p['name'] ?? '').toString(),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
               ],
             ),
           ),

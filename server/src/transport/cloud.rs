@@ -358,11 +358,24 @@ pub async fn run_cloud_tunnel(cloud_url: String, token: String, mgr: Arc<CloudMa
                 let (mut ws_tx, mut ws_rx) = ws_stream.split();
                 let mut rumble_rx = mgr.state.rumble_tx.subscribe();
                 let (rpc_tx, mut rpc_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(32);
+                let mut hb = tokio::time::interval(Duration::from_secs(20));
+                hb.tick().await;
+                let mut last_activity = tokio::time::Instant::now();
                 let mut player_slot: u8 = 0;
 
                 loop {
                     tokio::select! {
+                        _ = hb.tick() => {
+                            if last_activity.elapsed() > Duration::from_secs(50) {
+                                warn!("[Cloud] Relay heartbeat timeout, reconnecting...");
+                                break;
+                            }
+                            if ws_tx.send(WsMsg::Ping(vec![])).await.is_err() {
+                                break;
+                            }
+                        }
                         incoming = ws_rx.next() => {
+                            last_activity = tokio::time::Instant::now();
                             match incoming {
                                 Some(Ok(WsMsg::Binary(data))) => {
                                     let payload: &[u8] = if data.len() >= 3 {
@@ -440,6 +453,10 @@ pub async fn run_cloud_tunnel(cloud_url: String, token: String, mgr: Arc<CloudMa
                                         }
                                     }
                                 }
+                                Some(Ok(WsMsg::Ping(p))) => {
+                                    let _ = ws_tx.send(WsMsg::Pong(p)).await;
+                                }
+                                Some(Ok(WsMsg::Pong(_))) => {}
                                 Some(Ok(WsMsg::Close(_))) | None => break,
                                 Some(Err(_)) => break,
                                 _ => {}

@@ -19,10 +19,12 @@ mod platform {
     use crate::transport::SharedState;
     use std::mem::{size_of, zeroed};
     use tracing::{debug, info, warn};
+    use windows_sys::core::GUID;
     use windows_sys::Win32::Devices::Bluetooth::{AF_BTH, BTHPROTO_RFCOMM, SOCKADDR_BTH};
     use windows_sys::Win32::Networking::WinSock::{
-        accept, bind, closesocket, listen, recv, send, socket, WSAStartup, INVALID_SOCKET,
-        SOCKET, SOCK_STREAM, WSADATA,
+        accept, bind, closesocket, getsockname, listen, recv, send, socket, WSASetServiceW,
+        WSAStartup, CSADDR_INFO, INVALID_SOCKET, RNRSERVICE_REGISTER, SOCKET, SOCKET_ADDRESS,
+        SOCK_STREAM, WSADATA, WSAQUERYSETW,
     };
 
     pub fn accept_loop(state: SharedState) {
@@ -41,18 +43,25 @@ mod platform {
 
             let mut addr: SOCKADDR_BTH = zeroed();
             addr.addressFamily = AF_BTH;
-            // BT_PORT_ANY (u32::MAX) lets Windows assign a free RFCOMM channel reliably
-            addr.port = u32::MAX;
-
+            // Try fixed channel 4 first (matches Android fallback), otherwise BT_PORT_ANY
+            addr.port = 4;
             if bind(
                 sock,
                 &addr as *const SOCKADDR_BTH as *const _,
                 size_of::<SOCKADDR_BTH>() as i32,
             ) != 0
             {
-                warn!("Bluetooth RFCOMM bind failed (ensure Bluetooth is enabled on Windows)");
-                closesocket(sock);
-                return;
+                addr.port = u32::MAX;
+                if bind(
+                    sock,
+                    &addr as *const SOCKADDR_BTH as *const _,
+                    size_of::<SOCKADDR_BTH>() as i32,
+                ) != 0
+                {
+                    warn!("Bluetooth RFCOMM bind failed (ensure Bluetooth is enabled on Windows)");
+                    closesocket(sock);
+                    return;
+                }
             }
 
             if listen(sock, 2) != 0 {
@@ -61,7 +70,46 @@ mod platform {
                 return;
             }
 
-            info!("Bluetooth RFCOMM server listening (auto-assigned channel)");
+            // Register SerialPortServiceClass_UUID (00001101-0000-1000-8000-00805F9B34FB) in Windows SDP
+            let mut bound_addr: SOCKADDR_BTH = zeroed();
+            let mut addr_len = size_of::<SOCKADDR_BTH>() as i32;
+            if getsockname(
+                sock,
+                &mut bound_addr as *mut SOCKADDR_BTH as *mut _,
+                &mut addr_len,
+            ) == 0
+            {
+                let spp_guid = GUID {
+                    data1: 0x00001101,
+                    data2: 0x0000,
+                    data3: 0x1000,
+                    data4: [0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB],
+                };
+                let mut cs_addr = CSADDR_INFO {
+                    LocalAddr: SOCKET_ADDRESS {
+                        lpSockaddr: &mut bound_addr as *mut SOCKADDR_BTH as *mut _,
+                        iSockaddrLength: addr_len,
+                    },
+                    RemoteAddr: SOCKET_ADDRESS {
+                        lpSockaddr: std::ptr::null_mut(),
+                        iSockaddrLength: 0,
+                    },
+                    iSocketType: SOCK_STREAM,
+                    iProtocol: BTHPROTO_RFCOMM as i32,
+                };
+                let mut svc_name: Vec<u16> = "RootMote\0".encode_utf16().collect();
+                let mut qs: WSAQUERYSETW = zeroed();
+                qs.dwSize = size_of::<WSAQUERYSETW>() as u32;
+                qs.lpszServiceInstanceName = svc_name.as_mut_ptr();
+                qs.lpServiceClassId = &spp_guid as *const GUID as *mut GUID;
+                qs.dwNameSpace = 16; // NS_BTH
+                qs.dwNumberOfCsAddrs = 1;
+                qs.lpcsaBuffer = &mut cs_addr;
+                let sdp_rc = WSASetServiceW(&qs, RNRSERVICE_REGISTER, 0);
+                info!("Bluetooth RFCOMM server listening on channel {} (SDP rc={sdp_rc})", bound_addr.port);
+            } else {
+                info!("Bluetooth RFCOMM server listening");
+            }
 
             loop {
                 let client = accept(sock, std::ptr::null_mut(), std::ptr::null_mut());
@@ -132,6 +180,11 @@ mod platform {
                 Ok(Message::Ping(ts)) => {
                     let pong = Message::Pong(ts).encode_framed();
                     let _ = send_all(sock, &pong);
+                }
+                Ok(Message::RpcReq { req_id, json }) if authenticated => {
+                    let res_json = crate::rpc::handle_rpc(&json, &state.input, &state.media);
+                    let resp = Message::RpcRes { req_id, json: res_json }.encode_framed();
+                    let _ = send_all(sock, &resp);
                 }
                 Ok(msg) if authenticated => {
                     if let Ok(mut input) = state.input.lock() {

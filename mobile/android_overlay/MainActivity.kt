@@ -290,6 +290,28 @@ class MainActivity : FlutterActivity() {
                             result.success(false)
                         }
                     }
+                    "shareFile" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        try {
+                            val f = File(path)
+                            val ext = f.extension.lowercase()
+                            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                this,
+                                "$packageName.fileprovider",
+                                f
+                            )
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = mime
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(Intent.createChooser(intent, "Partager le fichier"))
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -382,6 +404,31 @@ class MainActivity : FlutterActivity() {
                             stopService(Intent(this, KeepAliveService::class.java))
                         } catch (_: Exception) {}
                         result.success(true)
+                    }
+                    "updateTransfer" -> {
+                        try {
+                            val svc = Intent(this, KeepAliveService::class.java).apply {
+                                action = "com.rootmote.UPDATE_TRANSFER"
+                                putExtra("title", call.argument<String>("title") ?: "Transfert RootMote")
+                                putExtra("subtitle", call.argument<String>("subtitle") ?: "")
+                                putExtra("progress", call.argument<Int>("progress") ?: 0)
+                            }
+                            startService(svc)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+                    "clearTransfer" -> {
+                        try {
+                            val svc = Intent(this, KeepAliveService::class.java).apply {
+                                action = "com.rootmote.CLEAR_TRANSFER"
+                            }
+                            startService(svc)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -643,7 +690,7 @@ class MainActivity : FlutterActivity() {
             val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
                 val now = System.currentTimeMillis()
-                if (now - lastFrameMs < 130) return@setOnImageAvailableListener
+                if (now - lastFrameMs < 75) return@setOnImageAvailableListener
                 lastFrameMs = now
 
                 val plane = img.planes[0]

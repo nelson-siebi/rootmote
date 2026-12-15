@@ -218,24 +218,46 @@ class _TransfersScreenState extends State<TransfersScreen> {
             if (File(t.localPath).existsSync())
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.tonalIcon(
-                    onPressed: () async {
-                      final ok = await openLocalFile(t.localPath);
-                      if (!ok && ctx.mounted) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Aucune application trouvée pour ouvrir ce type de fichier.',
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                    label: const Text('Prévisualiser / Ouvrir le fichier'),
-                  ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: () async {
+                          final ok = await openLocalFile(t.localPath);
+                          if (!ok && ctx.mounted) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Aucune application trouvée pour ouvrir ce fichier.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                        label: const Text('Ouvrir'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          final ok = await shareLocalFile(t.localPath);
+                          if (!ok && ctx.mounted) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Partage impossible pour ce fichier.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.share_rounded, size: 17),
+                        label: const Text('Partager'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             Text(

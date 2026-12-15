@@ -190,10 +190,13 @@ pub async fn run_fast_file_server(port: u16) -> Result<()> {
                 let uri = parts.next().unwrap_or("/");
                 let query = uri.split('?').nth(1).unwrap_or("");
                 let mut target_path = String::new();
+                let mut offset: u64 = 0;
                 for kv in query.split('&') {
                     if let Some((k, v)) = kv.split_once('=') {
                         if k == "path" {
                             target_path = url_decode_lossy(v);
+                        } else if k == "offset" {
+                            offset = v.parse().unwrap_or(0);
                         }
                     }
                 }
@@ -203,27 +206,46 @@ pub async fn run_fast_file_server(port: u16) -> Result<()> {
                 }
 
                 if method == "GET" && uri.starts_with("/download") {
+                    use tokio::io::AsyncSeekExt;
                     let Ok(mut f) = tokio::fs::File::open(&target_path).await else {
                         let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await;
                         return;
                     };
                     let size = f.metadata().await.map(|m| m.len()).unwrap_or(0);
+                    let start = offset.min(size);
+                    if start > 0 && f.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+                        let _ = stream.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 0\r\n\r\n").await;
+                        return;
+                    }
+                    let rem = size.saturating_sub(start);
                     let hdr = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {rem}\r\nConnection: close\r\n\r\n"
                     );
                     if stream.write_all(hdr.as_bytes()).await.is_err() {
                         return;
                     }
                     let _ = tokio::io::copy(&mut f, &mut stream).await;
                 } else if method == "POST" && uri.starts_with("/upload") {
+                    use tokio::io::AsyncSeekExt;
                     let p = std::path::Path::new(&target_path);
                     if let Some(parent) = p.parent() {
                         let _ = tokio::fs::create_dir_all(parent).await;
                     }
-                    let Ok(mut f) = tokio::fs::File::create(p).await else {
+                    let mut opts = tokio::fs::OpenOptions::new();
+                    opts.create(true).write(true);
+                    if offset > 0 {
+                        opts.read(true);
+                    } else {
+                        opts.truncate(true);
+                    }
+                    let Ok(mut f) = opts.open(p).await else {
                         let _ = stream.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 0\r\n\r\n").await;
                         return;
                     };
+                    if offset > 0 && f.seek(std::io::SeekFrom::Start(offset)).await.is_err() {
+                        let _ = stream.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 0\r\n\r\n").await;
+                        return;
+                    }
                     let already = &hdr_buf[end..];
                     let first_chunk = already.len().min(content_len);
                     if first_chunk > 0 && f.write_all(&already[..first_chunk]).await.is_err() {
