@@ -186,7 +186,7 @@ class _AccountScreenState extends State<AccountScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: RootMoteTokens.surface,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -207,11 +207,11 @@ class _AccountScreenState extends State<AccountScreen> {
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                 'Zéro publicité et priorité de connexion sur le relais Internet.',
                 style: TextStyle(
                   fontSize: 12,
-                  color: RootMoteTokens.textSecondary,
+                  color: RootMoteTokens.textSecondaryOf(context),
                 ),
               ),
               const SizedBox(height: 14),
@@ -230,7 +230,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     subtitle: Text(
                       '${p.priceXof} FCFA · ${p.durationDays} jours',
                       style: RootMoteTokens.tabular.copyWith(
-                        color: RootMoteTokens.signal,
+                        color: RootMoteTokens.signalOf(context),
                         fontSize: 12,
                       ),
                     ),
@@ -313,7 +313,7 @@ class _AccountScreenState extends State<AccountScreen> {
           'Serveur relais : ${cloud.cloudUrl}',
           style: RootMoteTokens.tabular.copyWith(
             fontSize: 12,
-            color: RootMoteTokens.textSecondary,
+            color: RootMoteTokens.textSecondaryOf(context),
           ),
         ),
 
@@ -520,7 +520,7 @@ class _AccountScreenState extends State<AccountScreen> {
               color: RootMoteTokens.surfaceOf(context),
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
               border: Border.all(
-                color: RootMoteTokens.signal.withValues(alpha: 0.45),
+                color: RootMoteTokens.signalOf(context).withValues(alpha: 0.45),
               ),
             ),
             child: Column(
@@ -529,11 +529,11 @@ class _AccountScreenState extends State<AccountScreen> {
                 Row(
                   children: [
                     CircleAvatar(
-                      backgroundColor: RootMoteTokens.signalDim,
+                      backgroundColor: RootMoteTokens.signalDimOf(context),
                       child: Text(
                         (cloud.displayName ?? 'U')[0].toUpperCase(),
-                        style: const TextStyle(
-                          color: RootMoteTokens.signal,
+                        style: TextStyle(
+                          color: RootMoteTokens.signalOf(context),
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -552,9 +552,9 @@ class _AccountScreenState extends State<AccountScreen> {
                           ),
                           Text(
                             cloud.email ?? '',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: RootMoteTokens.textSecondary,
+                              color: RootMoteTokens.textSecondaryOf(context),
                             ),
                           ),
                         ],
@@ -578,12 +578,12 @@ class _AccountScreenState extends State<AccountScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
                           Icon(
                             Icons.cloud_done_rounded,
                             size: 16,
-                            color: RootMoteTokens.signal,
+                            color: RootMoteTokens.signalOf(context),
                           ),
                           SizedBox(width: 6),
                           Text(
@@ -596,11 +596,11 @@ class _AccountScreenState extends State<AccountScreen> {
                         ],
                       ),
                       const SizedBox(height: 4),
-                      const Text(
+                      Text(
                         'Ouvrez RootMote sur votre PC et connectez-vous avec le même email et mot de passe (aucune commande requise). Votre PC apparaîtra ensuite dans l’onglet Appareils.',
                         style: TextStyle(
                           fontSize: 12,
-                          color: RootMoteTokens.textSecondary,
+                          color: RootMoteTokens.textSecondaryOf(context),
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -648,19 +648,19 @@ class _AccountScreenState extends State<AccountScreen> {
                     ),
                   )
                 else
-                  const Row(
+                  Row(
                     children: [
                       Icon(
                         Icons.verified_rounded,
                         size: 16,
-                        color: RootMoteTokens.signal,
+                        color: RootMoteTokens.signalOf(context),
                       ),
                       SizedBox(width: 6),
                       Text(
                         'Abonnement Pro actif · Connexion Internet prioritaire',
                         style: TextStyle(
                           fontSize: 12,
-                          color: RootMoteTokens.signal,
+                          color: RootMoteTokens.signalOf(context),
                         ),
                       ),
                     ],
@@ -677,11 +677,11 @@ class _AccountScreenState extends State<AccountScreen> {
               child: Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: RootMoteTokens.surfaceRaised,
+                  color: RootMoteTokens.surfaceRaisedOf(context),
                   borderRadius: BorderRadius.circular(
                     RootMoteTokens.radiusControl,
                   ),
-                  border: Border.all(color: RootMoteTokens.border),
+                  border: Border.all(color: RootMoteTokens.borderOf(context)),
                 ),
                 child: Row(
                   children: [
@@ -694,16 +694,16 @@ class _AccountScreenState extends State<AccountScreen> {
                     Expanded(
                       child: Text(
                         cloud.adsBannerText,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: RootMoteTokens.textSecondary,
+                          color: RootMoteTokens.textSecondaryOf(context),
                         ),
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.chevron_right_rounded,
                       size: 18,
-                      color: RootMoteTokens.textMuted,
+                      color: RootMoteTokens.textMutedOf(context),
                     ),
                   ],
                 ),
@@ -760,7 +760,7 @@ class _AccountScreenState extends State<AccountScreen> {
                   ),
                   border: Border.all(
                     color: dev.online
-                        ? RootMoteTokens.signal.withValues(alpha: 0.5)
+                        ? RootMoteTokens.signalOf(context).withValues(alpha: 0.5)
                         : RootMoteTokens.borderOf(context),
                   ),
                 ),
@@ -768,8 +768,8 @@ class _AccountScreenState extends State<AccountScreen> {
                   leading: Icon(
                     Icons.computer_rounded,
                     color: dev.online
-                        ? RootMoteTokens.signal
-                        : RootMoteTokens.textMuted,
+                        ? RootMoteTokens.signalOf(context)
+                        : RootMoteTokens.textMutedOf(context),
                   ),
                   title: Text(
                     dev.name,
@@ -780,8 +780,8 @@ class _AccountScreenState extends State<AccountScreen> {
                     style: TextStyle(
                       fontSize: 12,
                       color: dev.online
-                          ? RootMoteTokens.signal
-                          : RootMoteTokens.textSecondary,
+                          ? RootMoteTokens.signalOf(context)
+                          : RootMoteTokens.textSecondaryOf(context),
                     ),
                   ),
                   trailing: Wrap(
@@ -837,10 +837,10 @@ class _AccountScreenState extends State<AccountScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.system_update_rounded,
                         size: 20,
-                        color: RootMoteTokens.signal,
+                        color: RootMoteTokens.signalOf(context),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -914,7 +914,108 @@ class _AccountScreenState extends State<AccountScreen> {
             );
           },
         ),
+        const SizedBox(height: 14),
+        Container(
+          decoration: BoxDecoration(
+            color: RootMoteTokens.surfaceOf(context),
+            borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
+            border: Border.all(color: RootMoteTokens.borderOf(context)),
+          ),
+          child: Column(
+            children: [
+              ListTile(
+                leading: Icon(
+                  Icons.battery_saver_rounded,
+                  color: RootMoteTokens.signalOf(context),
+                ),
+                title: const Text(
+                  'Exécution en arrière-plan',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  'Désactiver l’optimisation batterie pour que le partage et la connexion restent actifs écran éteint.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: RootMoteTokens.textSecondaryOf(context),
+                  ),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () async {
+                  await widget.client.requestNotificationPermission();
+                  await widget.client.requestIgnoreBatteryOptimizations();
+                },
+              ),
+              Divider(height: 1, color: RootMoteTokens.borderOf(context)),
+              ListTile(
+                leading: Icon(
+                  Icons.gavel_rounded,
+                  color: RootMoteTokens.textSecondaryOf(context),
+                ),
+                title: const Text(
+                  'Mentions légales & Confidentialité',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  'Conditions d’utilisation, données locales et permissions',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: RootMoteTokens.textSecondaryOf(context),
+                  ),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _openLegalSheet,
+              ),
+            ],
+          ),
+        ),
       ],
+    );
+  }
+
+  void _openLegalSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Mentions légales & Confidentialité',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '• Connexions locales (Wi-Fi / USB / Bluetooth) : vos flux écran, caméra, clavier, souris et fichiers transitent directement entre votre téléphone et votre PC sans passer par un serveur externe.\n\n'
+                '• Connexion à distance (Cloud Relay) : uniquement activée avec votre compte ou votre code d’accès. Les paquets sont relayés en mémoire et ne sont pas stockés.\n\n'
+                '• Permissions Android : caméra, capture d’écran (MediaProjection), notifications et arrière-plan ne sont utilisées que lorsque vous activez les fonctions correspondantes.\n\n'
+                '• Utilisation responsable : vous devez disposer de l’autorisation explicite du propriétaire de tout PC ou téléphone contrôlé avec RootMote.\n\n'
+                '• Licence : projet distribué sous licence MIT.',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.5,
+                  color: RootMoteTokens.textSecondaryOf(ctx),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Fermer'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

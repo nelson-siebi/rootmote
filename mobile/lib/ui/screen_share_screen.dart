@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 
 import '../core/client.dart';
 import '../core/media_bridge.dart';
@@ -21,6 +22,7 @@ class ScreenShareScreen extends StatefulWidget {
 
 class _ScreenShareScreenState extends State<ScreenShareScreen> {
   final _bridge = MobileMediaBridge.instance;
+  final http.Client _http = http.Client();
 
   _ShareDirection _dir = _ShareDirection.pcToMobile;
 
@@ -32,8 +34,8 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
   double _cursorNy = 0.5;
   bool _cursorVisible = false;
   bool _streamingPc = false;
-  int _quality = 55;
-  int _maxWidth = 960;
+  int _quality = 78;
+  int _maxWidth = 1280;
   int _targetFps = 24;
   bool _directTouchMode = true;
   bool _landscape = false;
@@ -63,6 +65,7 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
   @override
   void dispose() {
     _streamingPc = false;
+    _http.close();
     _bridge.removeListener(_onBridgeUpdate);
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     super.dispose();
@@ -98,6 +101,49 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
 
   Future<void> _fetchPcFrame() async {
     if (!widget.client.isConnected) return;
+    // Fast path on Wi-Fi: raw binary JPEG on port 9880 (no Base64, no 44KB cap)
+    final host = widget.client.connectedHost;
+    if (widget.client.mode == TransportMode.wifi &&
+        host != null &&
+        host.isNotEmpty) {
+      try {
+        final uri = Uri.parse(
+          'http://$host:9880/screen.jpg?q=$_quality&w=$_maxWidth',
+        );
+        final resp = await _http
+            .get(
+              uri,
+              headers: {'X-RootMote-Pin': '${widget.client.connectedPin}'},
+            )
+            .timeout(const Duration(seconds: 4));
+        if (!mounted) return;
+        if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+          final bytes = resp.bodyBytes;
+          setState(() {
+            _pcFrame = bytes;
+            widget.client.saveThumb(widget.client.currentThumbKey, bytes);
+            _streamW =
+                (double.tryParse(resp.headers['x-stream-w'] ?? '') ?? _streamW)
+                    .clamp(1, 8192);
+            _streamH =
+                (double.tryParse(resp.headers['x-stream-h'] ?? '') ?? _streamH)
+                    .clamp(1, 8192);
+            final cnx = double.tryParse(resp.headers['x-cursor-nx'] ?? '');
+            final cny = double.tryParse(resp.headers['x-cursor-ny'] ?? '');
+            if (cnx != null && cny != null) {
+              _cursorNx = cnx.clamp(0.0, 1.0);
+              _cursorNy = cny.clamp(0.0, 1.0);
+              _cursorVisible = resp.headers['x-cursor-visible'] != '0';
+            }
+            _pcError = null;
+            _consecutiveFailures = 0;
+          });
+          return;
+        }
+      } catch (_) {
+        // Fall through to RPC screen.capture if port 9880 is blocked
+      }
+    }
     try {
       final res = await widget.client.callRpc({
         'cmd': 'screen.capture',
@@ -142,7 +188,11 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
   }
 
   Future<void> _startMobileShare() async {
-    final ok = await _bridge.startMobileScreen();
+    final ok = await _bridge.startMobileScreen(
+      quality: _quality,
+      maxWidth: _maxWidth.clamp(360, 1440),
+      targetFps: _targetFps.clamp(4, 30),
+    );
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -185,6 +235,20 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
     });
   }
 
+  void _applyPreset(int q, int w, int fps, StateSetter setModal) {
+    setModal(() {
+      _quality = q;
+      _maxWidth = w;
+      _targetFps = fps;
+    });
+    setState(() {});
+    _bridge.configureMobileScreen(
+      quality: _quality,
+      maxWidth: _maxWidth.clamp(360, 1440),
+      targetFps: _targetFps.clamp(4, 30),
+    );
+  }
+
   void _openSettingsSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -200,8 +264,29 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Qualité & Fluidité du flux PC',
+                'Qualité & Fluidité du partage',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.bolt_rounded, size: 16),
+                    label: const Text('Éco'),
+                    onPressed: () => _applyPreset(50, 720, 12, setModal),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.tune_rounded, size: 16),
+                    label: const Text('Équilibré'),
+                    onPressed: () => _applyPreset(72, 1080, 20, setModal),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.hd_rounded, size: 16),
+                    label: const Text('HD Netteté'),
+                    onPressed: () => _applyPreset(90, 1600, 30, setModal),
+                  ),
+                ],
               ),
               const SizedBox(height: 14),
               Row(
@@ -210,19 +295,24 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
                   Text(
                     '$_quality %',
                     style: RootMoteTokens.tabular.copyWith(
-                      color: RootMoteTokens.signal,
+                      color: RootMoteTokens.signalOf(context),
                     ),
                   ),
                 ],
               ),
               Slider(
-                value: _quality.toDouble(),
-                min: 25,
-                max: 85,
-                divisions: 6,
+                value: _quality.toDouble().clamp(30, 92),
+                min: 30,
+                max: 92,
+                divisions: 12,
                 onChanged: (v) {
                   setModal(() => _quality = v.round());
                   setState(() {});
+                  _bridge.configureMobileScreen(
+                    quality: _quality,
+                    maxWidth: _maxWidth.clamp(360, 1440),
+                    targetFps: _targetFps.clamp(4, 30),
+                  );
                 },
               ),
               Row(
@@ -231,18 +321,23 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
                   Text(
                     '$_targetFps FPS',
                     style: RootMoteTokens.tabular.copyWith(
-                      color: RootMoteTokens.signal,
+                      color: RootMoteTokens.signalOf(context),
                     ),
                   ),
                 ],
               ),
               Slider(
-                value: _targetFps.toDouble(),
+                value: _targetFps.toDouble().clamp(4, 30),
                 min: 4,
-                max: 20,
-                divisions: 8,
+                max: 30,
+                divisions: 13,
                 onChanged: (v) {
                   setModal(() => _targetFps = v.round());
+                  _bridge.configureMobileScreen(
+                    quality: _quality,
+                    maxWidth: _maxWidth.clamp(360, 1440),
+                    targetFps: _targetFps.clamp(4, 30),
+                  );
                   if (_streamingPc) _startPcStream();
                 },
               ),
@@ -252,20 +347,34 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
                   Text(
                     '${_maxWidth}px',
                     style: RootMoteTokens.tabular.copyWith(
-                      color: RootMoteTokens.signal,
+                      color: RootMoteTokens.signalOf(context),
                     ),
                   ),
                 ],
               ),
               Slider(
-                value: _maxWidth.toDouble(),
-                min: 480,
-                max: 1120,
-                divisions: 4,
+                value: _maxWidth.toDouble().clamp(640, 1600),
+                min: 640,
+                max: 1600,
+                divisions: 6,
                 onChanged: (v) {
                   setModal(() => _maxWidth = v.round());
                   setState(() {});
+                  _bridge.configureMobileScreen(
+                    quality: _quality,
+                    maxWidth: _maxWidth.clamp(360, 1440),
+                    targetFps: _targetFps.clamp(4, 30),
+                  );
                 },
+              ),
+              Text(
+                widget.client.mode == TransportMode.wifi
+                    ? 'Wi-Fi HD actif : flux JPEG binaire direct (port 9880, sans limite 44 Ko).'
+                    : 'Sur Internet / USB / BT, le flux passe en mode compressé adaptatif.',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: RootMoteTokens.textSecondaryOf(context),
+                ),
               ),
             ],
           ),
@@ -360,7 +469,7 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
                                   ? Icons.touch_app_rounded
                                   : Icons.zoom_in_rounded,
                               color: _directTouchMode
-                                  ? RootMoteTokens.signal
+                                  ? RootMoteTokens.signalOf(context)
                                   : Colors.white,
                               size: 20,
                             ),
@@ -466,7 +575,7 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
             decoration: BoxDecoration(
               color: Colors.black,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: RootMoteTokens.border),
+              border: Border.all(color: RootMoteTokens.borderOf(context)),
             ),
             clipBehavior: Clip.antiAlias,
             child: Center(
@@ -548,9 +657,9 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
                   _directTouchMode
                       ? 'Tap : Clic gauche · Double-tap : Ouvrir · Appui long : Clic droit'
                       : 'Pincez pour zoomer sur l’écran du PC',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    color: RootMoteTokens.textSecondary,
+                    color: RootMoteTokens.textSecondaryOf(context),
                   ),
                 ),
               ),
@@ -589,7 +698,7 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
             borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
             border: Border.all(
               color: _sharingMobile
-                  ? RootMoteTokens.signal.withValues(alpha: 0.6)
+                  ? RootMoteTokens.signalOf(context).withValues(alpha: 0.6)
                   : RootMoteTokens.borderOf(context),
             ),
           ),
@@ -602,7 +711,7 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
                     _sharingMobile
                         ? Icons.cast_connected_rounded
                         : Icons.cast_rounded,
-                    color: RootMoteTokens.signal,
+                    color: RootMoteTokens.signalOf(context),
                     size: 28,
                   ),
                   const SizedBox(width: 12),
@@ -621,9 +730,9 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
                           _sharingMobile
                               ? 'Diffusion active ($_mobileFramesSent images envoyées)'
                               : 'Affichez tout votre écran Android sur votre PC.',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: RootMoteTokens.textSecondary,
+                            color: RootMoteTokens.textSecondaryOf(context),
                           ),
                         ),
                       ],
@@ -636,15 +745,15 @@ class _ScreenShareScreenState extends State<ScreenShareScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: RootMoteTokens.bg,
+                  color: RootMoteTokens.bgOf(context),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: RootMoteTokens.border),
+                  border: Border.all(color: RootMoteTokens.borderOf(context)),
                 ),
-                child: const Text(
+                child: Text(
                   'Ouvrez sur le PC : http://127.0.0.1:9879/mirror',
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: RootMoteTokens.signal,
+                    color: RootMoteTokens.signalOf(context),
                     fontWeight: FontWeight.w600,
                   ),
                 ),

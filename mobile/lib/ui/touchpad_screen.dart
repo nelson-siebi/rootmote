@@ -143,7 +143,7 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                 '${_sensitivity.toStringAsFixed(1)}×',
                 style: RootMoteTokens.tabular.copyWith(
                   fontSize: 12,
-                  color: RootMoteTokens.textSecondary,
+                  color: RootMoteTokens.textSecondaryOf(context),
                 ),
               ),
               IconButton(
@@ -152,7 +152,7 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                 onPressed: () {
                   showModalBottomSheet<void>(
                     context: context,
-                    backgroundColor: RootMoteTokens.surface,
+                    backgroundColor: RootMoteTokens.surfaceOf(context),
                     shape: const RoundedRectangleBorder(
                       borderRadius: BorderRadius.vertical(
                         top: Radius.circular(20),
@@ -179,7 +179,7 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
                                 Text(
                                   '${_sensitivity.toStringAsFixed(1)}×',
                                   style: RootMoteTokens.tabular.copyWith(
-                                    color: RootMoteTokens.signal,
+                                    color: RootMoteTokens.signalOf(context),
                                   ),
                                 ),
                               ],
@@ -218,31 +218,31 @@ class _TouchpadScreenState extends State<TouchpadScreen> {
               child: Container(
                 width: double.infinity,
                 decoration: BoxDecoration(
-                  color: RootMoteTokens.surface,
+                  color: RootMoteTokens.surfaceOf(context),
                   borderRadius: BorderRadius.circular(
                     RootMoteTokens.radiusSurface,
                   ),
                   border: Border.all(
                     color: connected
-                        ? RootMoteTokens.border
+                        ? RootMoteTokens.borderOf(context)
                         : RootMoteTokens.danger.withValues(alpha: 0.3),
                   ),
                 ),
-                child: const Center(
+                child: Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
                         Icons.touch_app_rounded,
                         size: 36,
-                        color: RootMoteTokens.textMuted,
+                        color: RootMoteTokens.textMutedOf(context),
                       ),
                       SizedBox(height: 8),
                       Text(
                         '1 doigt : Curseur · Tap : Clic gauche\n2 doigts : Défilement · Tap 2 doigts : Clic droit',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: RootMoteTokens.textSecondary,
+                          color: RootMoteTokens.textSecondaryOf(context),
                           fontSize: 13,
                           height: 1.4,
                         ),
@@ -330,11 +330,11 @@ class _MouseButtonPadState extends State<_MouseButtonPad> {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: _pressed
-              ? RootMoteTokens.signal
-              : RootMoteTokens.surfaceRaised,
+              ? RootMoteTokens.signalOf(context)
+              : RootMoteTokens.surfaceRaisedOf(context),
           borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
           border: Border.all(
-            color: _pressed ? RootMoteTokens.signal : RootMoteTokens.border,
+            color: _pressed ? RootMoteTokens.signalOf(context) : RootMoteTokens.borderOf(context),
           ),
         ),
         child: Text(
@@ -344,7 +344,7 @@ class _MouseButtonPadState extends State<_MouseButtonPad> {
             fontSize: 13,
             color: _pressed
                 ? const Color(0xFF061B14)
-                : RootMoteTokens.textPrimary,
+                : RootMoteTokens.textPrimaryOf(context),
           ),
         ),
       ),

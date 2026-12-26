@@ -13,28 +13,98 @@ import '../core/theme.dart';
 
 enum GamepadStyle { xbox, playstation, racing }
 
+class ButtonCustomConfig {
+  double scale;
+  double opacity;
+  bool visible;
+  bool turbo;
+  bool toggle;
+
+  ButtonCustomConfig({
+    this.scale = 1.0,
+    this.opacity = 1.0,
+    this.visible = true,
+    this.turbo = false,
+    this.toggle = false,
+  });
+
+  bool get isDefault =>
+      scale == 1.0 && opacity == 1.0 && visible && !turbo && !toggle;
+
+  Map<String, dynamic> toJson() => {
+    'scale': scale,
+    'opacity': opacity,
+    'visible': visible,
+    'turbo': turbo,
+    'toggle': toggle,
+  };
+
+  factory ButtonCustomConfig.fromJson(Map<String, dynamic> j) =>
+      ButtonCustomConfig(
+        scale: (j['scale'] as num?)?.toDouble() ?? 1.0,
+        opacity: (j['opacity'] as num?)?.toDouble() ?? 1.0,
+        visible: j['visible'] as bool? ?? true,
+        turbo: j['turbo'] as bool? ?? false,
+        toggle: j['toggle'] as bool? ?? false,
+      );
+}
+
+const List<String> kConfigurableGamepadButtons = [
+  'A',
+  'B',
+  'X',
+  'Y',
+  'LB',
+  'RB',
+  'LT',
+  'RT',
+  'L3',
+  'R3',
+  'Start',
+  'Back',
+  'Guide',
+  'D-Pad',
+];
+
 class GamepadProfile {
   String name;
   GamepadStyle style;
   double sensitivity;
   double deadzone;
+  double leftSensitivity;
+  double rightSensitivity;
+  double leftDeadzone;
+  double rightDeadzone;
   double scale;
   bool gyroEnabled;
   GyroMode gyroMode;
   bool showDpad;
   bool showRightStick;
+  Map<String, ButtonCustomConfig> buttonConfigs;
 
   GamepadProfile({
     required this.name,
     required this.style,
     this.sensitivity = 1.0,
     this.deadzone = 0.08,
+    double? leftSensitivity,
+    double? rightSensitivity,
+    double? leftDeadzone,
+    double? rightDeadzone,
     this.scale = 1.0,
     this.gyroEnabled = false,
     this.gyroMode = GyroMode.rightStick,
     this.showDpad = true,
     this.showRightStick = true,
-  });
+    Map<String, ButtonCustomConfig>? buttonConfigs,
+  }) : leftSensitivity = leftSensitivity ?? sensitivity,
+       rightSensitivity = rightSensitivity ?? sensitivity,
+       leftDeadzone = leftDeadzone ?? deadzone,
+       rightDeadzone = rightDeadzone ?? deadzone,
+       buttonConfigs = buttonConfigs ?? {};
+
+  ButtonCustomConfig buttonConfigFor(String id) =>
+      buttonConfigs[id] ?? ButtonCustomConfig();
 
   String get styleLabel => switch (style) {
     GamepadStyle.xbox => 'Xbox',
@@ -53,30 +123,51 @@ class GamepadProfile {
     'style': style.name,
     'sensitivity': sensitivity,
     'deadzone': deadzone,
+    'leftSensitivity': leftSensitivity,
+    'rightSensitivity': rightSensitivity,
+    'leftDeadzone': leftDeadzone,
+    'rightDeadzone': rightDeadzone,
     'scale': scale,
     'gyroEnabled': gyroEnabled,
     'gyroMode': gyroMode.name,
     'showDpad': showDpad,
     'showRightStick': showRightStick,
+    'buttonConfigs': buttonConfigs.map((k, v) => MapEntry(k, v.toJson())),
   };
 
-  factory GamepadProfile.fromJson(Map<String, dynamic> j) => GamepadProfile(
-    name: j['name'] as String? ?? 'Profil',
-    style: GamepadStyle.values.firstWhere(
-      (s) => s.name == j['style'],
-      orElse: () => GamepadStyle.xbox,
-    ),
-    sensitivity: (j['sensitivity'] as num?)?.toDouble() ?? 1.0,
-    deadzone: (j['deadzone'] as num?)?.toDouble() ?? 0.08,
-    scale: (j['scale'] as num?)?.toDouble() ?? 1.0,
-    gyroEnabled: j['gyroEnabled'] as bool? ?? false,
-    gyroMode: GyroMode.values.firstWhere(
-      (m) => m.name == j['gyroMode'],
-      orElse: () => GyroMode.rightStick,
-    ),
-    showDpad: j['showDpad'] as bool? ?? true,
-    showRightStick: j['showRightStick'] as bool? ?? true,
-  );
+  factory GamepadProfile.fromJson(Map<String, dynamic> j) {
+    final sens = (j['sensitivity'] as num?)?.toDouble() ?? 1.0;
+    final dz = (j['deadzone'] as num?)?.toDouble() ?? 0.08;
+    final rawBtns = j['buttonConfigs'] as Map<String, dynamic>? ?? {};
+    final btns = <String, ButtonCustomConfig>{};
+    rawBtns.forEach((k, v) {
+      if (v is Map) {
+        btns[k] = ButtonCustomConfig.fromJson(Map<String, dynamic>.from(v));
+      }
+    });
+    return GamepadProfile(
+      name: j['name'] as String? ?? 'Profil',
+      style: GamepadStyle.values.firstWhere(
+        (s) => s.name == j['style'],
+        orElse: () => GamepadStyle.xbox,
+      ),
+      sensitivity: sens,
+      deadzone: dz,
+      leftSensitivity: (j['leftSensitivity'] as num?)?.toDouble() ?? sens,
+      rightSensitivity: (j['rightSensitivity'] as num?)?.toDouble() ?? sens,
+      leftDeadzone: (j['leftDeadzone'] as num?)?.toDouble() ?? dz,
+      rightDeadzone: (j['rightDeadzone'] as num?)?.toDouble() ?? dz,
+      scale: (j['scale'] as num?)?.toDouble() ?? 1.0,
+      gyroEnabled: j['gyroEnabled'] as bool? ?? false,
+      gyroMode: GyroMode.values.firstWhere(
+        (m) => m.name == j['gyroMode'],
+        orElse: () => GyroMode.rightStick,
+      ),
+      showDpad: j['showDpad'] as bool? ?? true,
+      showRightStick: j['showRightStick'] as bool? ?? true,
+      buttonConfigs: btns,
+    );
+  }
 }
 
 /// Hub Manettes : choisir, créer ou configurer une manette AVANT de jouer en plein écran Paysage.
@@ -321,7 +412,18 @@ class _GamepadScreenState extends State<GamepadScreen> {
                           setModal(() => gyroMode = s.first),
                     ),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _openPerButtonConfigSheet(draft),
+                    icon: const Icon(Icons.tune_rounded),
+                    label: Text(
+                      'Configurer chaque bouton (${draft.buttonConfigs.length} modifié(s))',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
@@ -357,6 +459,146 @@ class _GamepadScreenState extends State<GamepadScreen> {
       await _saveProfiles();
     }
     nameCtrl.dispose();
+  }
+
+  Future<void> _openPerButtonConfigSheet(GamepadProfile profile) async {
+    String selectedBtn = kConfigurableGamepadButtons.first;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          final cfg = profile.buttonConfigs.putIfAbsent(
+            selectedBtn,
+            () => ButtonCustomConfig(),
+          );
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              18,
+              20,
+              MediaQuery.of(ctx).viewInsets.bottom + 24,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Configuration bouton par bouton',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          setModal(() {
+                            profile.buttonConfigs.remove(selectedBtn);
+                          });
+                        },
+                        child: const Text('Réinitialiser'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: kConfigurableGamepadButtons.map((btn) {
+                      final isSel = btn == selectedBtn;
+                      final custom = profile.buttonConfigs[btn];
+                      final modified = custom != null && !custom.isDefault;
+                      return ChoiceChip(
+                        label: Text(modified ? '$btn •' : btn),
+                        selected: isSel,
+                        onSelected: (_) => setModal(() => selectedBtn = btn),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Afficher le bouton $selectedBtn'),
+                    value: cfg.visible,
+                    onChanged: (v) => setModal(() => cfg.visible = v),
+                  ),
+                  Row(
+                    children: [
+                      const Expanded(child: Text('Taille individuelle')),
+                      Text(
+                        '${(cfg.scale * 100).round()}%',
+                        style: RootMoteTokens.tabular.copyWith(
+                          color: RootMoteTokens.signalOf(ctx),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: cfg.scale.clamp(0.6, 1.6),
+                    min: 0.6,
+                    max: 1.6,
+                    divisions: 10,
+                    onChanged: (v) => setModal(() => cfg.scale = v),
+                  ),
+                  Row(
+                    children: [
+                      const Expanded(child: Text('Opacité')),
+                      Text(
+                        '${(cfg.opacity * 100).round()}%',
+                        style: RootMoteTokens.tabular.copyWith(
+                          color: RootMoteTokens.signalOf(ctx),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: cfg.opacity.clamp(0.2, 1.0),
+                    min: 0.2,
+                    max: 1.0,
+                    divisions: 8,
+                    onChanged: (v) => setModal(() => cfg.opacity = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Mode Turbo (auto-fire)'),
+                    subtitle: const Text('Répète l’appui tant que maintenu'),
+                    value: cfg.turbo,
+                    onChanged: (v) => setModal(() => cfg.turbo = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Mode Maintien (toggle)'),
+                    subtitle: const Text('Un appui active, un autre relâche'),
+                    value: cfg.toggle,
+                    onChanged: (v) => setModal(() => cfg.toggle = v),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () {
+                        profile.buttonConfigs.removeWhere((_, v) => v.isDefault);
+                        Navigator.pop(ctx);
+                      },
+                      child: const Text('Valider ce bouton'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _launchGamepad(GamepadProfile profile, {bool editOnOpen = false}) async {
@@ -767,6 +1009,11 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
 
   @override
   void dispose() {
+    for (final t in _turboTimers.values) {
+      t.cancel();
+    }
+    _turboTimers.clear();
+    _toggledBtns.clear();
     _gyroSub?.cancel();
     _accelSub?.cancel();
     // Release all buttons on exit
@@ -786,6 +1033,56 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
       _state.buttons &= ~mask;
     }
     _emit();
+  }
+
+  final Map<String, Timer> _turboTimers = {};
+  final Set<String> _toggledBtns = {};
+
+  void _setBtnCfg(String id, int mask, bool down) {
+    final cfg = widget.profile.buttonConfigFor(id);
+    if (cfg.toggle) {
+      if (!down) return;
+      if (_toggledBtns.remove(id)) {
+        _setBtn(mask, false);
+      } else {
+        _toggledBtns.add(id);
+        _setBtn(mask, true);
+      }
+      return;
+    }
+    if (cfg.turbo) {
+      _turboTimers.remove(id)?.cancel();
+      if (down) {
+        var on = true;
+        _setBtn(mask, true);
+        _turboTimers[id] = Timer.periodic(
+          const Duration(milliseconds: 65),
+          (_) {
+            on = !on;
+            _setBtn(mask, on);
+          },
+        );
+      } else {
+        _setBtn(mask, false);
+      }
+      return;
+    }
+    _setBtn(mask, down);
+  }
+
+  Widget _wrapBtnCfg(String id, Widget child) {
+    final cfg = widget.profile.buttonConfigFor(id);
+    if (!cfg.visible && !_editMode) {
+      return const SizedBox.shrink();
+    }
+    Widget out = child;
+    if (cfg.scale != 1.0) {
+      out = Transform.scale(scale: cfg.scale.clamp(0.6, 1.6), child: out);
+    }
+    if (cfg.opacity < 1.0) {
+      out = Opacity(opacity: cfg.opacity.clamp(0.2, 1.0), child: out);
+    }
+    return out;
   }
 
   void _openPauseMenu() {
@@ -969,19 +1266,25 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
                               ),
                             ],
                             const Spacer(),
-                            _ShoulderBtn(
-                              label: isPs ? 'R1' : 'RB',
-                              wide: false,
-                              onChanged: (d) => _setBtn(GamepadBtn.rb, d),
+                            _wrapBtnCfg(
+                              'RB',
+                              _ShoulderBtn(
+                                label: isPs ? 'R1' : 'RB',
+                                wide: false,
+                                onChanged: (d) => _setBtnCfg('RB', GamepadBtn.rb, d),
+                              ),
                             ),
                             const SizedBox(width: 8),
-                            _ShoulderBtn(
-                              label: isPs ? 'R2' : 'RT',
-                              wide: true,
-                              onChanged: (d) {
-                                _state.rt = d ? 255 : 0;
-                                _emit();
-                              },
+                            _wrapBtnCfg(
+                              'RT',
+                              _ShoulderBtn(
+                                label: isPs ? 'R2' : 'RT',
+                                wide: true,
+                                onChanged: (d) {
+                                  _state.rt = d ? 255 : 0;
+                                  _emit();
+                                },
+                              ),
                             ),
                           ],
                         ),
@@ -1222,10 +1525,21 @@ class _GamepadFullscreenPageState extends State<_GamepadFullscreenPage> {
           ),
         );
       case 'dpad':
-        return Center(child: _UnifiedCrossDPad(size: sq, onButton: _setBtn));
+        return Center(
+          child: _wrapBtnCfg(
+            'D-Pad',
+            _UnifiedCrossDPad(size: sq, onButton: _setBtn),
+          ),
+        );
       case 'cluster':
         return Center(
-          child: _AcrylicFaceCluster(isPs: isPs, size: sq, onButton: _setBtn),
+          child: _AcrylicFaceCluster(
+            isPs: isPs,
+            size: sq,
+            profile: widget.profile,
+            editMode: _editMode,
+            onButtonCfg: _setBtnCfg,
+          ),
         );
       case 'wheel':
         return Center(
@@ -1852,12 +2166,29 @@ class _CrossArmState extends State<_CrossArm> {
 class _AcrylicFaceCluster extends StatelessWidget {
   final bool isPs;
   final double size;
-  final void Function(int mask, bool pressed) onButton;
+  final GamepadProfile profile;
+  final bool editMode;
+  final void Function(String id, int mask, bool pressed) onButtonCfg;
   const _AcrylicFaceCluster({
     required this.isPs,
     required this.size,
-    required this.onButton,
+    required this.profile,
+    required this.editMode,
+    required this.onButtonCfg,
   });
+
+  Widget _apply(String id, Widget child) {
+    final cfg = profile.buttonConfigFor(id);
+    if (!cfg.visible && !editMode) return const SizedBox.shrink();
+    Widget out = child;
+    if (cfg.scale != 1.0) {
+      out = Transform.scale(scale: cfg.scale.clamp(0.6, 1.6), child: out);
+    }
+    if (cfg.opacity < 1.0) {
+      out = Opacity(opacity: cfg.opacity.clamp(0.2, 1.0), child: out);
+    }
+    return out;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1869,38 +2200,50 @@ class _AcrylicFaceCluster extends StatelessWidget {
         children: [
           Align(
             alignment: Alignment.topCenter,
-            child: _AcrylicBtn(
-              btnSize,
-              isPs ? '△' : 'Y',
-              isPs ? const Color(0xFF10B981) : const Color(0xFFFBBF24),
-              (d) => onButton(GamepadBtn.y, d),
+            child: _apply(
+              'Y',
+              _AcrylicBtn(
+                btnSize,
+                isPs ? '△' : 'Y',
+                isPs ? const Color(0xFF10B981) : const Color(0xFFFBBF24),
+                (d) => onButtonCfg('Y', GamepadBtn.y, d),
+              ),
             ),
           ),
           Align(
             alignment: Alignment.bottomCenter,
-            child: _AcrylicBtn(
-              btnSize,
-              isPs ? '✕' : 'A',
-              isPs ? const Color(0xFF60A5FA) : const Color(0xFF22C55E),
-              (d) => onButton(GamepadBtn.a, d),
+            child: _apply(
+              'A',
+              _AcrylicBtn(
+                btnSize,
+                isPs ? '✕' : 'A',
+                isPs ? const Color(0xFF60A5FA) : const Color(0xFF22C55E),
+                (d) => onButtonCfg('A', GamepadBtn.a, d),
+              ),
             ),
           ),
           Align(
             alignment: Alignment.centerLeft,
-            child: _AcrylicBtn(
-              btnSize,
-              isPs ? '□' : 'X',
-              isPs ? const Color(0xFFF472B6) : const Color(0xFF3B82F6),
-              (d) => onButton(GamepadBtn.x, d),
+            child: _apply(
+              'X',
+              _AcrylicBtn(
+                btnSize,
+                isPs ? '□' : 'X',
+                isPs ? const Color(0xFFF472B6) : const Color(0xFF3B82F6),
+                (d) => onButtonCfg('X', GamepadBtn.x, d),
+              ),
             ),
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: _AcrylicBtn(
-              btnSize,
-              isPs ? '○' : 'B',
-              const Color(0xFFEF4444),
-              (d) => onButton(GamepadBtn.b, d),
+            child: _apply(
+              'B',
+              _AcrylicBtn(
+                btnSize,
+                isPs ? '○' : 'B',
+                const Color(0xFFEF4444),
+                (d) => onButtonCfg('B', GamepadBtn.b, d),
+              ),
             ),
           ),
         ],

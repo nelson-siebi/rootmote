@@ -7,8 +7,9 @@ use tokio::sync::{mpsc, RwLock};
 use tracing::info;
 
 /// Priority queue sizing (tuned for 2 GB RAM VPS hosting multiple projects).
-const CHANNEL_CAPACITY_FREE: usize = 32;
-const CHANNEL_CAPACITY_PRO: usize = 96;
+const CHANNEL_CAPACITY_FREE: usize = 64;
+const CHANNEL_CAPACITY_PRO: usize = 192;
+const PRIORITY_FRAME_MAX_BYTES: usize = 512;
 
 pub struct OnlineHost {
     pub user_id: String,
@@ -118,7 +119,15 @@ impl TunnelRegistry {
                 Message::Binary(data) => {
                     self.bytes_relayed.fetch_add(data.len() as u64, Ordering::Relaxed);
                     if let Some(ref tx) = *client_tx.read().await {
-                        let _ = tx.try_send(data);
+                        if data.len() <= PRIORITY_FRAME_MAX_BYTES {
+                            let _ = tokio::time::timeout(
+                                std::time::Duration::from_millis(100),
+                                tx.send(data),
+                            )
+                            .await;
+                        } else {
+                            let _ = tx.try_send(data);
+                        }
                     }
                 }
                 Message::Close(_) => break,

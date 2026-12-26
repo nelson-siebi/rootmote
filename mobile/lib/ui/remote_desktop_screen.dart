@@ -586,7 +586,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   backgroundColor: _dragLocked
-                      ? RootMoteTokens.signal.withValues(alpha: 0.18)
+                      ? RootMoteTokens.signalOf(context).withValues(alpha: 0.18)
                       : null,
                 ),
                 child: Text(_dragLocked ? 'Glisser ✓' : 'Glisser'),
@@ -799,7 +799,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
                                     ? Icons.touch_app_rounded
                                     : Icons.zoom_in_rounded,
                                 color: _directTouch
-                                    ? RootMoteTokens.signal
+                                    ? RootMoteTokens.signalOf(context)
                                     : Colors.white,
                                 size: 20,
                               ),

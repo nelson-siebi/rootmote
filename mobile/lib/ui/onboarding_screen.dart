@@ -69,26 +69,29 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   Container(
                     width: 10,
                     height: 10,
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: RootMoteTokens.signal,
+                      color: RootMoteTokens.signalOf(context),
                     ),
                   ),
                   const SizedBox(width: 10),
-                  const Text(
+                  Text(
                     'RootMote',
                     style: TextStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                       letterSpacing: -0.3,
+                      color: RootMoteTokens.textPrimaryOf(context),
                     ),
                   ),
                   const Spacer(),
                   TextButton(
                     onPressed: widget.onComplete,
-                    child: const Text(
+                    child: Text(
                       'Passer',
-                      style: TextStyle(color: RootMoteTokens.textSecondary),
+                      style: TextStyle(
+                        color: RootMoteTokens.textSecondaryOf(context),
+                      ),
                     ),
                   ),
                 ],
@@ -107,17 +110,31 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          width: 72,
-                          height: 72,
+                          width: 82,
+                          height: 82,
                           decoration: BoxDecoration(
-                            color: RootMoteTokens.surfaceOf(context),
-                            borderRadius: BorderRadius.circular(18),
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                s.accent.withValues(alpha: 0.22),
+                                RootMoteTokens.surfaceOf(context),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(22),
                             border: Border.all(
-                              color: s.accent.withValues(alpha: 0.45),
+                              color: s.accent.withValues(alpha: 0.5),
                               width: 1.5,
                             ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: s.accent.withValues(alpha: 0.18),
+                                blurRadius: 24,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
                           ),
-                          child: Icon(s.icon, size: 34, color: s.accent),
+                          child: Icon(s.icon, size: 38, color: s.accent),
                         ),
                         const SizedBox(height: 28),
                         Text(

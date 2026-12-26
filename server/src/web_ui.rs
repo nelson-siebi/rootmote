@@ -55,34 +55,40 @@ pub async fn run_desktop_ui(
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>RootMote PC — {pc_name}</title>
 <style>
-  :root,[data-theme="dark"] {{ --bg:#090b0f; --surf:#11151d; --raised:#181e29; --border:#242d3d; --txt:#f2f5fa; --mut:#94a3b8; --sig:#00e599; --sig-ink:#042419; --sigd:rgba(0,229,153,0.12); --amb:#f59e0b; }}
-  [data-theme="light"] {{ --bg:#f6f8fb; --surf:#ffffff; --raised:#eef2f7; --border:#dbe2ec; --txt:#0f172a; --mut:#475569; --sig:#059669; --sig-ink:#ffffff; --sigd:rgba(5,150,105,0.12); --amb:#d97706; }}
+  :root,[data-theme="dark"] {{ --bg:#07090d; --bg-glow:rgba(0,229,153,0.08); --surf:rgba(17,21,29,0.92); --raised:#181f2c; --border:rgba(148,163,184,0.16); --border-strong:rgba(0,229,153,0.38); --txt:#f8fafc; --mut:#94a3b8; --sig:#00e599; --sig-ink:#031e14; --sigd:rgba(0,229,153,0.12); --amb:#f59e0b; --shadow:0 18px 42px rgba(0,0,0,0.42); }}
+  [data-theme="light"] {{ --bg:#f3f6fb; --bg-glow:rgba(5,150,105,0.09); --surf:rgba(255,255,255,0.94); --raised:#eef3f9; --border:rgba(15,23,42,0.10); --border-strong:rgba(5,150,105,0.36); --txt:#0f172a; --mut:#475569; --sig:#059669; --sig-ink:#ffffff; --sigd:rgba(5,150,105,0.12); --amb:#d97706; --shadow:0 14px 34px rgba(15,23,42,0.08); }}
   * {{ box-sizing:border-box; margin:0; padding:0; }}
-  body {{ font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:24px; transition:background-color .25s ease,color .25s ease; }}
-  .wrap {{ max-width:900px; margin:0 auto; }}
-  header {{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-bottom:16px; border-bottom:1px solid var(--border); margin-bottom:22px; }}
-  .brand {{ font-size:20px; font-weight:800; display:flex; align-items:center; gap:10px; }}
-  .dot {{ width:10px; height:10px; border-radius:50%; background:var(--sig); transition:transform .25s ease; }}
-  .pill-group {{ display:inline-flex; background:var(--surf); border:1px solid var(--border); border-radius:10px; padding:3px; gap:2px; }}
-  .pill-btn {{ border:0; background:transparent; color:var(--mut); padding:5px 9px; border-radius:7px; font-size:12px; font-weight:600; cursor:pointer; }}
-  .pill-btn.active {{ background:var(--raised); color:var(--txt); }}
-  .grid {{ display:grid; grid-template-columns:280px 1fr; gap:20px; }}
+  body {{ font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,Inter,sans-serif; background:radial-gradient(900px 420px at 12% -6%,var(--bg-glow),transparent 62%),radial-gradient(760px 380px at 94% 0%,rgba(56,189,248,0.06),transparent 60%),var(--bg); color:var(--txt); padding:28px 24px 40px; min-height:100vh; transition:background-color .25s ease,color .25s ease; }}
+  .wrap {{ max-width:960px; margin:0 auto; }}
+  header {{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px; padding:14px 18px; border-radius:16px; background:var(--surf); border:1px solid var(--border); box-shadow:var(--shadow); backdrop-filter:blur(12px); margin-bottom:22px; }}
+  .brand {{ font-size:18px; font-weight:800; letter-spacing:-0.02em; display:flex; align-items:center; gap:11px; }}
+  .dot {{ width:10px; height:10px; border-radius:50%; background:var(--sig); box-shadow:0 0 0 4px var(--sigd); transition:transform .25s ease; }}
+  .pill-group {{ display:inline-flex; background:var(--raised); border:1px solid var(--border); border-radius:11px; padding:3px; gap:2px; }}
+  .pill-btn {{ border:0; background:transparent; color:var(--mut); padding:5px 10px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer; transition:all .18s ease; }}
+  .pill-btn:hover {{ color:var(--txt); }}
+  .pill-btn.active {{ background:var(--surf); color:var(--txt); box-shadow:0 2px 8px rgba(0,0,0,0.16); }}
+  .grid {{ display:grid; grid-template-columns:292px 1fr; gap:20px; align-items:start; }}
   .grid.connected {{ grid-template-columns:1fr; }}
-  @media (max-width:720px) {{ .grid {{ grid-template-columns:1fr; }} }}
-  .panel {{ background:var(--surf); border:1px solid var(--border); border-radius:14px; padding:20px; transition:border-color .2s ease; }}
-  .qr {{ background:#f2f5fa; padding:12px; border-radius:12px; display:flex; justify-content:center; margin:14px 0; }}
-  .kv {{ display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border); font-size:13.5px; }}
+  @media (max-width:760px) {{ .grid {{ grid-template-columns:1fr; }} body {{ padding:16px 14px 28px; }} }}
+  .panel {{ background:var(--surf); border:1px solid var(--border); border-radius:18px; padding:22px; box-shadow:var(--shadow); backdrop-filter:blur(10px); transition:border-color .22s ease,transform .22s ease; }}
+  .panel:hover {{ border-color:var(--border-strong); }}
+  .qr {{ background:#ffffff; padding:14px; border-radius:14px; display:flex; justify-content:center; margin:14px 0 16px; box-shadow:0 8px 24px rgba(0,0,0,0.18); }}
+  .kv {{ display:flex; justify-content:space-between; align-items:center; gap:12px; padding:11px 0; border-bottom:1px solid var(--border); font-size:13.5px; }}
   .kv:last-child {{ border-bottom:none; }}
-  .k {{ color:var(--mut); }}
-  .v {{ font-weight:600; font-variant-numeric:tabular-nums; }}
-  .pill {{ padding:4px 10px; border-radius:99px; font-size:12px; font-weight:700; background:var(--sigd); color:var(--sig); border:1px solid rgba(0,229,153,0.4); }}
-  .warn-box {{ margin-top:14px; padding:12px 14px; border-radius:12px; border:1px solid var(--amb); background:rgba(245,158,11,0.12); font-size:12.5px; line-height:1.5; }}
-  .btn {{ display:inline-flex; align-items:center; gap:6px; background:var(--sig); color:var(--sig-ink); border:0; border-radius:9px; padding:8px 14px; font-weight:700; font-size:13px; text-decoration:none; cursor:pointer; }}
+  .k {{ color:var(--mut); font-weight:500; }}
+  .v {{ font-weight:700; font-variant-numeric:tabular-nums; text-align:right; }}
+  .pill {{ padding:5px 12px; border-radius:99px; font-size:12px; font-weight:700; background:var(--sigd); color:var(--sig); border:1px solid var(--border-strong); }}
+  .warn-box {{ margin-top:14px; padding:13px 15px; border-radius:12px; border:1px solid var(--amb); background:rgba(245,158,11,0.11); font-size:12.5px; line-height:1.55; }}
+  .btn {{ display:inline-flex; align-items:center; justify-content:center; gap:6px; background:var(--sig); color:var(--sig-ink); border:0; border-radius:10px; padding:9px 15px; font-weight:700; font-size:13px; text-decoration:none; cursor:pointer; transition:transform .16s ease,filter .16s ease; }}
+  .btn:hover {{ transform:translateY(-1px); filter:brightness(1.06); }}
+  .btn:active {{ transform:translateY(0); }}
   .btn.sec {{ background:var(--raised); color:var(--txt); border:1px solid var(--border); }}
-  .tools-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-top:16px; }}
-  .tool-card {{ background:var(--raised); border:1px solid var(--border); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:8px; }}
-  h2 {{ font-size:15px; font-weight:700; margin-bottom:10px; }}
-  .hint {{ font-size:12.5px; color:var(--mut); line-height:1.5; margin-top:10px; }}
+  .btn.sec:hover {{ border-color:var(--border-strong); }}
+  .tools-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin-top:18px; }}
+  .tool-card {{ background:var(--raised); border:1px solid var(--border); border-radius:14px; padding:17px; display:flex; flex-direction:column; gap:9px; transition:border-color .2s ease,transform .2s ease; }}
+  .tool-card:hover {{ border-color:var(--border-strong); transform:translateY(-2px); }}
+  h2 {{ font-size:15.5px; font-weight:800; letter-spacing:-0.015em; margin-bottom:12px; }}
+  .hint {{ font-size:12.5px; color:var(--mut); line-height:1.55; margin-top:10px; }}
 </style>
 </head>
 <body>
@@ -672,19 +678,21 @@ pub async fn run_desktop_ui(
                     let _ = stream.write_all(resp.as_bytes()).await;
                 } else if path.starts_with("/api/camera/request") {
                     let active = !path.contains("active=0");
-                    med.requested_mobile_camera.store(active, Ordering::Relaxed);
+                    med.set_camera_requested(active);
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else if path.starts_with("/api/mirror/request") {
                     let active = !path.contains("active=0");
-                    med.requested_mobile_screen.store(active, Ordering::Relaxed);
+                    med.set_screen_requested(active);
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else if path.starts_with("/api/mobile_screen.mjpeg") {
-                    med.requested_mobile_screen.store(true, Ordering::Relaxed);
+                    med.set_screen_requested(true);
                     let hdr = b"HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=rootmote_frame\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
                     if stream.write_all(hdr).await.is_err() {
+                        med.set_screen_requested(false);
                         return;
                     }
                     loop {
+                        med.set_screen_requested(true);
                         let bytes = med.mobile_screen_jpeg.read().map(|g| g.clone()).unwrap_or_default();
                         if !bytes.is_empty() {
                             let part_hdr = format!(
@@ -700,12 +708,16 @@ pub async fn run_desktop_ui(
                         }
                         tokio::time::sleep(std::time::Duration::from_millis(65)).await;
                     }
+                    med.set_screen_requested(false);
                 } else if path.starts_with("/api/mobile_camera.mjpeg") {
+                    med.set_camera_requested(true);
                     let hdr = b"HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=rootmote_frame\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
                     if stream.write_all(hdr).await.is_err() {
+                        med.set_camera_requested(false);
                         return;
                     }
                     loop {
+                        med.set_camera_requested(true);
                         let bytes = med.mobile_camera_jpeg.read().map(|g| g.clone()).unwrap_or_default();
                         if !bytes.is_empty() {
                             let part_hdr = format!(
@@ -721,6 +733,7 @@ pub async fn run_desktop_ui(
                         }
                         tokio::time::sleep(std::time::Duration::from_millis(90)).await;
                     }
+                    med.set_camera_requested(false);
                 } else if path.starts_with("/api/mobile_frame.jpg") {
                     let bytes = med.mobile_screen_jpeg.read().map(|g| g.clone()).unwrap_or_default();
                     if bytes.is_empty() {
@@ -753,10 +766,10 @@ pub async fn run_desktop_ui(
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else {
                     let page = if path.starts_with("/mirror") {
-                        med.requested_mobile_screen.store(true, Ordering::Relaxed);
+                        med.set_screen_requested(true);
                         &m_html
                     } else if path.starts_with("/camera") {
-                        med.requested_mobile_camera.store(true, Ordering::Relaxed);
+                        med.set_camera_requested(true);
                         &c_html
                     } else {
                         &body

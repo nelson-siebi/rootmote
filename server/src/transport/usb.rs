@@ -3,6 +3,7 @@ use tokio::process::Command;
 use tracing::{debug, info};
 
 fn silent_adb() -> Command {
+    #[allow(unused_mut)]
     let mut cmd = if let Ok(exe) = std::env::current_exe() {
         let local_adb = exe.with_file_name(if cfg!(windows) { "adb.exe" } else { "adb" });
         if local_adb.exists() {

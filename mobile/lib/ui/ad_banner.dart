@@ -88,9 +88,9 @@ class _AdBannerCardState extends State<AdBannerCard> {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
-                      color: RootMoteTokens.textSecondary,
+                      color: RootMoteTokens.textSecondaryOf(context),
                     ),
                   ),
                 ],

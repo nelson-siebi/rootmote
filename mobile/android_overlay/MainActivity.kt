@@ -36,6 +36,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -55,8 +56,11 @@ class MainActivity : FlutterActivity() {
     // Standard Serial Port Profile (SPP) UUID
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
+    private var btChannel: MethodChannel? = null
     private var btSocket: BluetoothSocket? = null
     private var btOut: OutputStream? = null
+    private var btReaderThread: Thread? = null
+    private val btWriteExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var pendingBtResult: MethodChannel.Result? = null
     private var pendingCamResult: MethodChannel.Result? = null
     private var pendingPickResult: MethodChannel.Result? = null
@@ -69,11 +73,6 @@ class MainActivity : FlutterActivity() {
     private var mediaReceiver: BroadcastReceiver? = null
 
     private var screenChannel: MethodChannel? = null
-    private var mediaProjection: MediaProjection? = null
-    private var virtualDisplay: VirtualDisplay? = null
-    private var imageReader: ImageReader? = null
-    private var screenThread: HandlerThread? = null
-    private var lastFrameMs: Long = 0L
 
     private var camChannel: MethodChannel? = null
     private var camDevice: CameraDevice? = null
@@ -86,8 +85,8 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, btChannelName)
-            .setMethodCallHandler { call, result ->
+        btChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, btChannelName)
+        btChannel?.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getPaired" -> {
                         if (!hasBluetoothPermission()) {
@@ -113,12 +112,24 @@ class MainActivity : FlutterActivity() {
                     "send" -> {
                         val bytes = call.argument<ByteArray>("bytes")
                         if (bytes != null) {
-                            try {
-                                btOut?.write(bytes)
-                                btOut?.flush()
-                                result.success(true)
-                            } catch (e: Exception) {
-                                result.success(false)
+                            btWriteExecutor.execute {
+                                val ok = try {
+                                    val out = btOut
+                                    if (out != null) {
+                                        out.write(bytes)
+                                        out.flush()
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                } catch (_: Exception) {
+                                    disconnectBt()
+                                    runOnUiThread {
+                                        btChannel?.invokeMethod("onDisconnected", null)
+                                    }
+                                    false
+                                }
+                                runOnUiThread { result.success(ok) }
                             }
                         } else {
                             result.success(false)
@@ -317,9 +328,19 @@ class MainActivity : FlutterActivity() {
             }
 
         screenChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.rootmote/screen")
+        ScreenCaptureService.onFrameListener = { bytes ->
+            screenChannel?.invokeMethod("onFrame", bytes)
+        }
+        ScreenCaptureService.onStoppedListener = {
+            screenChannel?.invokeMethod("onStopped", null)
+        }
         screenChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {
+                    if (ScreenCaptureService.isRunning) {
+                        result.success(true)
+                        return@setMethodCallHandler
+                    }
                     if (pendingScreenResult != null) {
                         result.success(false)
                         return@setMethodCallHandler
@@ -336,6 +357,16 @@ class MainActivity : FlutterActivity() {
                 }
                 "stop" -> {
                     stopScreenCapture()
+                    result.success(true)
+                }
+                "isRunning" -> {
+                    result.success(ScreenCaptureService.isRunning)
+                }
+                "configure" -> {
+                    val quality = call.argument<Int>("quality") ?: 72
+                    val maxWidth = call.argument<Int>("maxWidth") ?: 960
+                    val minFrameMs = (call.argument<Int>("minFrameMs") ?: 50).toLong()
+                    ScreenCaptureService.configure(quality, maxWidth, minFrameMs)
                     result.success(true)
                 }
                 else -> result.notImplemented()
@@ -430,26 +461,51 @@ class MainActivity : FlutterActivity() {
                             result.success(false)
                         }
                     }
+                    "requestNotificationPermission" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                this,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                4047
+                            )
+                        }
+                        result.success(true)
+                    }
+                    "isIgnoringBatteryOptimizations" -> {
+                        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            pm?.isIgnoringBatteryOptimizations(packageName) == true
+                        } else {
+                            true
+                        }
+                        result.success(ignoring)
+                    }
+                    "requestIgnoreBatteryOptimizations" -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                                if (pm?.isIgnoringBatteryOptimizations(packageName) != true) {
+                                    @SuppressLint("BatteryLife")
+                                    val intent = Intent(
+                                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                        Uri.parse("package:$packageName")
+                                    )
+                                    startActivity(intent)
+                                }
+                            }
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
-
-        if (mediaReceiver == null) {
-            mediaReceiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    val vk = intent?.getIntExtra("vk", 0) ?: 0
-                    if (vk != 0) {
-                        keepAliveChannel?.invokeMethod("mediaKey", vk)
-                    }
-                }
-            }
-            val filter = IntentFilter("com.rootmote.MEDIA_ACTION")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(mediaReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                registerReceiver(mediaReceiver, filter)
-            }
-        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, hapticChannelName)
             .setMethodCallHandler { call, result ->
@@ -550,6 +606,36 @@ class MainActivity : FlutterActivity() {
             }
             btSocket = socket
             btOut = socket.outputStream
+            val input = socket.inputStream
+            val reader = Thread {
+                val lenBuf = ByteArray(2)
+                try {
+                    while (!Thread.currentThread().isInterrupted && btSocket === socket) {
+                        if (!readExact(input, lenBuf)) break
+                        val frameLen = (lenBuf[0].toInt() and 0xFF) or
+                            ((lenBuf[1].toInt() and 0xFF) shl 8)
+                        if (frameLen <= 0 || frameLen > 65_535) break
+                        val payload = ByteArray(frameLen)
+                        if (!readExact(input, payload)) break
+                        runOnUiThread {
+                            btChannel?.invokeMethod("onData", payload)
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    if (btSocket === socket) {
+                        disconnectBt()
+                        runOnUiThread {
+                            btChannel?.invokeMethod("onDisconnected", null)
+                        }
+                    }
+                }
+            }.apply {
+                isDaemon = true
+                name = "RootMoteBtReader"
+                start()
+            }
+            btReaderThread = reader
             true
         } catch (_: Exception) {
             disconnectBt()
@@ -557,7 +643,20 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun readExact(input: java.io.InputStream, buf: ByteArray): Boolean {
+        var offset = 0
+        while (offset < buf.size) {
+            val n = input.read(buf, offset, buf.size - offset)
+            if (n <= 0) return false
+            offset += n
+        }
+        return true
+    }
+
     private fun disconnectBt() {
+        val oldReader = btReaderThread
+        btReaderThread = null
+        try { oldReader?.interrupt() } catch (_: Exception) {}
         try { btOut?.close() } catch (_: Exception) {}
         try { btSocket?.close() } catch (_: Exception) {}
         btOut = null
@@ -650,100 +749,11 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun startScreenCapture(resultCode: Int, data: Intent) {
-        stopScreenCapture()
-        ScreenCaptureService.onForegroundReady = {
-            runOnUiThread {
-                beginMediaProjection(resultCode, data)
-            }
-        }
-        val svc = Intent(this, ScreenCaptureService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(svc)
-        } else {
-            startService(svc)
-        }
-    }
-
-    private fun beginMediaProjection(resultCode: Int, data: Intent) {
-        try {
-            val metrics = resources.displayMetrics
-            val w = (metrics.widthPixels / 2).coerceIn(360, 720)
-            val h = (metrics.heightPixels / 2).coerceIn(640, 1280)
-            val dpi = metrics.densityDpi
-
-            val ht = HandlerThread("RootMoteScreen").apply { start() }
-            screenThread = ht
-            val handler = Handler(ht.looper)
-
-            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val proj = mpm.getMediaProjection(resultCode, data) ?: return
-        mediaProjection = proj
-        proj.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() {
-                stopScreenCapture()
-            }
-        }, handler)
-
-        val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
-        imageReader = reader
-        reader.setOnImageAvailableListener({ r ->
-            val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
-            try {
-                val now = System.currentTimeMillis()
-                if (now - lastFrameMs < 75) return@setOnImageAvailableListener
-                lastFrameMs = now
-
-                val plane = img.planes[0]
-                val rowStride = plane.rowStride
-                val pixelStride = plane.pixelStride
-                val rowPadding = rowStride - pixelStride * w
-                val bmp = Bitmap.createBitmap(
-                    w + rowPadding / pixelStride,
-                    h,
-                    Bitmap.Config.ARGB_8888
-                )
-                bmp.copyPixelsFromBuffer(plane.buffer)
-                val cropped = Bitmap.createBitmap(bmp, 0, 0, w, h)
-                bmp.recycle()
-
-                val out = ByteArrayOutputStream()
-                cropped.compress(Bitmap.CompressFormat.JPEG, 55, out)
-                cropped.recycle()
-                val bytes = out.toByteArray()
-                runOnUiThread {
-                    screenChannel?.invokeMethod("onFrame", bytes)
-                }
-            } catch (_: Exception) {
-            } finally {
-                img.close()
-            }
-        }, handler)
-
-        virtualDisplay = proj.createVirtualDisplay(
-            "RootMoteMirror",
-            w,
-            h,
-            dpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface,
-            null,
-            handler
-        )
-        } catch (_: Exception) {
-            stopScreenCapture()
-        }
+        ScreenCaptureService.start(this, resultCode, data)
     }
 
     private fun stopScreenCapture() {
-        try { virtualDisplay?.release() } catch (_: Exception) {}
-        try { imageReader?.close() } catch (_: Exception) {}
-        try { mediaProjection?.stop() } catch (_: Exception) {}
-        try { screenThread?.quitSafely() } catch (_: Exception) {}
-        virtualDisplay = null
-        imageReader = null
-        mediaProjection = null
-        screenThread = null
-        try { stopService(Intent(this, ScreenCaptureService::class.java)) } catch (_: Exception) {}
+        ScreenCaptureService.stop(this)
     }
 
     @SuppressLint("MissingPermission")
@@ -852,9 +862,18 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        stopNativeCamera()
-        stopScreenCapture()
-        disconnectBt()
+        try {
+            mediaReceiver?.let { unregisterReceiver(it) }
+        } catch (_: Exception) {}
+        mediaReceiver = null
+        ScreenCaptureService.onFrameListener = null
+        ScreenCaptureService.onStoppedListener = null
+        btChannel = null
+        if (!isChangingConfigurations) {
+            stopNativeCamera()
+            disconnectBt()
+            btWriteExecutor.shutdownNow()
+        }
         super.onDestroy()
     }
 }

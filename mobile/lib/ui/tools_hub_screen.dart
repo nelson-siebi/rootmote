@@ -34,9 +34,9 @@ class ToolsHubScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        const Text(
+        Text(
           'Chaque outil dispose de sa propre interface complète et de ses réglages dédiés.',
-          style: TextStyle(fontSize: 13, color: RootMoteTokens.textSecondary),
+          style: TextStyle(fontSize: 13, color: RootMoteTokens.textSecondaryOf(context)),
         ),
         const SizedBox(height: 20),
         _ToolTile(
@@ -162,15 +162,15 @@ class _ToolTile extends StatelessWidget {
         trailing: Container(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
           decoration: BoxDecoration(
-            color: RootMoteTokens.surfaceRaised,
+            color: RootMoteTokens.surfaceRaisedOf(context),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: RootMoteTokens.border),
+            border: Border.all(color: RootMoteTokens.borderOf(context)),
           ),
           child: Text(
             badge,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
-              color: RootMoteTokens.textSecondary,
+              color: RootMoteTokens.textSecondaryOf(context),
             ),
           ),
         ),

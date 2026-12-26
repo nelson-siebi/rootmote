@@ -367,6 +367,11 @@ mod platform {
                     let pong = Message::Pong(ts).encode_framed();
                     let _ = write_all_fd(fd, &pong);
                 }
+                Ok(Message::RpcReq { req_id, json }) if authenticated => {
+                    let res_json = crate::rpc::handle_rpc(&json, &state.input, &state.media);
+                    let resp = Message::RpcRes { req_id, json: res_json }.encode_framed();
+                    let _ = write_all_fd(fd, &resp);
+                }
                 Ok(msg) if authenticated => {
                     if let Ok(mut input) = state.input.lock() {
                         input.handle_message(player_slot, msg);

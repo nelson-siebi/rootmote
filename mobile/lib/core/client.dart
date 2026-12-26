@@ -108,6 +108,18 @@ class RootMoteClient extends ChangeNotifier {
         if (vk != 0) sendKeyTap(vk);
       }
     });
+    _btChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onData') {
+        final bytes = call.arguments as Uint8List?;
+        if (bytes != null && bytes.isNotEmpty) {
+          _handleServerPayload(bytes);
+        }
+      } else if (call.method == 'onDisconnected' &&
+          _mode == TransportMode.bluetooth &&
+          _connected) {
+        await disconnect();
+      }
+    });
     if (_discoverySocket != null) return;
     try {
       final sock = await RawDatagramSocket.bind(
@@ -156,6 +168,34 @@ class RootMoteClient extends ChangeNotifier {
     }
   }
 
+  Future<void> requestNotificationPermission() async {
+    try {
+      await _keepAliveChannel.invokeMethod('requestNotificationPermission');
+    } catch (_) {}
+  }
+
+  Future<bool> isIgnoringBatteryOptimizations() async {
+    try {
+      final ok = await _keepAliveChannel.invokeMethod<bool>(
+        'isIgnoringBatteryOptimizations',
+      );
+      return ok == true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<bool> requestIgnoreBatteryOptimizations() async {
+    try {
+      final ok = await _keepAliveChannel.invokeMethod<bool>(
+        'requestIgnoreBatteryOptimizations',
+      );
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   TransportMode _mode = TransportMode.none;
   _LastTarget? _lastTarget;
   bool _userDisconnected = false;
@@ -179,6 +219,7 @@ class RootMoteClient extends ChangeNotifier {
 
   TransportMode get mode => _mode;
   String? get connectedHost => _lastTarget?.host;
+  int get connectedPin => _lastTarget?.pin ?? 0;
   bool get isConnected => _connected;
   bool get isConnecting => _connecting;
   bool get isDiscovering => _isDiscovering;
@@ -382,6 +423,7 @@ class RootMoteClient extends ChangeNotifier {
       }
 
       _startPingLoop();
+      requestNotificationPermission();
       _keepAliveChannel.invokeMethod('start', {'name': serverName}).catchError((_) {});
       notifyListeners();
       return true;
@@ -446,22 +488,52 @@ class RootMoteClient extends ChangeNotifier {
         return false;
       }
 
+      _helloCompleter = Completer<HelloAck>();
       final hello = ProtocolCodec.wrapFramed(
         ProtocolCodec.encodeHello(pin: pin, deviceName: _playerName),
       );
-      await _btChannel.invokeMethod('send', {'bytes': hello});
+      final sent = await _btChannel.invokeMethod<bool>('send', {
+        'bytes': hello,
+      });
+      if (sent != true) {
+        _error = 'Impossible d’envoyer le handshake Bluetooth';
+        _connecting = false;
+        await disconnect();
+        return false;
+      }
+
+      final ack = await _helloCompleter!.future.timeout(
+        const Duration(seconds: 5),
+      );
+      if (ack.status != 0) {
+        _error = 'PIN Bluetooth refusé par le PC';
+        _connecting = false;
+        await disconnect();
+        return false;
+      }
 
       _mode = TransportMode.bluetooth;
       _serverName = name;
       _connected = true;
       _connecting = false;
-      _capabilities = Capabilities.mouseKb | Capabilities.gamepad;
+      _lastPongAt = DateTime.now();
+      _capabilities = ack.capabilities;
+      _startPingLoop();
+      requestNotificationPermission();
+      _keepAliveChannel
+          .invokeMethod('start', {'name': name})
+          .catchError((_) {});
       notifyListeners();
       return true;
+    } on TimeoutException {
+      _error = 'Délai dépassé : vérifiez que RootMote tourne sur le PC.';
+      _connecting = false;
+      await disconnect();
+      return false;
     } catch (e) {
       _error = 'Bluetooth indisponible: $e';
       _connecting = false;
-      notifyListeners();
+      await disconnect();
       return false;
     }
   }

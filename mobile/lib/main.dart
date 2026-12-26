@@ -154,11 +154,11 @@ class _RootMoteHomeState extends State<RootMoteHome>
                   ],
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Accédez à vos PC à distance par Internet, synchronisez vos appareils et débloquez l’expérience Pro sans publicité.',
                   style: TextStyle(
                     fontSize: 13.5,
-                    color: RootMoteTokens.textSecondary,
+                    color: RootMoteTokens.textSecondaryOf(context),
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -273,7 +273,7 @@ class _RootMoteHomeState extends State<RootMoteHome>
               height: 9,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: _client.isConnected ? signal : RootMoteTokens.textMuted,
+                color: _client.isConnected ? signal : RootMoteTokens.textMutedOf(context),
               ),
             ),
             const SizedBox(width: 10),

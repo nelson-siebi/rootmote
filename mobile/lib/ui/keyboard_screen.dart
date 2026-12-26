@@ -217,7 +217,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
   Future<void> _openFunctionKeysSheet() async {
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: RootMoteTokens.surface,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -284,7 +284,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: RootMoteTokens.surface,
+      backgroundColor: RootMoteTokens.surfaceOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -348,11 +348,11 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                   ),
                   const SizedBox(height: 14),
                   if (type == _MacroType.keyCombo) ...[
-                    const Text(
+                    Text(
                       '1. Choisissez les touches de contrôle',
                       style: TextStyle(
                         fontSize: 12,
-                        color: RootMoteTokens.textSecondary,
+                        color: RootMoteTokens.textSecondaryOf(context),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -383,17 +383,17 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                       ],
                     ),
                     const SizedBox(height: 14),
-                    const Text(
+                    Text(
                       '2. Choisissez la touche principale',
                       style: TextStyle(
                         fontSize: 12,
-                        color: RootMoteTokens.textSecondary,
+                        color: RootMoteTokens.textSecondaryOf(context),
                       ),
                     ),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<int>(
                       value: _kMainKeys.any((k) => k.vk == mainVk) ? mainVk : 0,
-                      dropdownColor: RootMoteTokens.surfaceRaised,
+                      dropdownColor: RootMoteTokens.surfaceRaisedOf(context),
                       items: _kMainKeys
                           .map(
                             (k) => DropdownMenuItem<int>(
@@ -409,18 +409,18 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: RootMoteTokens.bg,
+                        color: RootMoteTokens.bgOf(context),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: RootMoteTokens.border),
+                        border: Border.all(color: RootMoteTokens.borderOf(context)),
                       ),
                       child: Text(
                         previewText.isEmpty
                             ? 'Sélectionnez au moins une touche'
                             : 'Aperçu : $previewText',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: RootMoteTokens.signal,
+                          color: RootMoteTokens.signalOf(context),
                         ),
                       ),
                     ),
@@ -592,7 +592,7 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(0, 46),
-                      side: const BorderSide(color: RootMoteTokens.border),
+                      side: BorderSide(color: RootMoteTokens.borderOf(context)),
                     ),
                     onPressed: _openPasteDialog,
                     icon: const Icon(Icons.paste_rounded, size: 18),
@@ -604,9 +604,9 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                 const SizedBox(height: 12),
                 Text(
                   'Dernière frappe : $_lastSent',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: RootMoteTokens.signal,
+                    color: RootMoteTokens.signalOf(context),
                   ),
                 ),
               ],
@@ -637,9 +637,9 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: RootMoteTokens.surface,
+            color: RootMoteTokens.surfaceOf(context),
             borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-            border: Border.all(color: RootMoteTokens.border),
+            border: Border.all(color: RootMoteTokens.borderOf(context)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -698,9 +698,9 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: RootMoteTokens.surface,
+            color: RootMoteTokens.surfaceOf(context),
             borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-            border: Border.all(color: RootMoteTokens.border),
+            border: Border.all(color: RootMoteTokens.borderOf(context)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -769,9 +769,9 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: RootMoteTokens.surface,
+            color: RootMoteTokens.surfaceOf(context),
             borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-            border: Border.all(color: RootMoteTokens.border),
+            border: Border.all(color: RootMoteTokens.borderOf(context)),
           ),
           child: Column(
             children: [
@@ -809,9 +809,9 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: RootMoteTokens.surface,
+            color: RootMoteTokens.surfaceOf(context),
             borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
-            border: Border.all(color: RootMoteTokens.border),
+            border: Border.all(color: RootMoteTokens.borderOf(context)),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -874,18 +874,18 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
               final m = _macros[i];
               return Container(
                 decoration: BoxDecoration(
-                  color: RootMoteTokens.surface,
+                  color: RootMoteTokens.surfaceOf(context),
                   borderRadius: BorderRadius.circular(
                     RootMoteTokens.radiusControl,
                   ),
-                  border: Border.all(color: RootMoteTokens.border),
+                  border: Border.all(color: RootMoteTokens.borderOf(context)),
                 ),
                 child: ListTile(
                   leading: Icon(
                     m.keys != null
                         ? Icons.keyboard_command_key_rounded
                         : Icons.bolt_rounded,
-                    color: RootMoteTokens.signal,
+                    color: RootMoteTokens.signalOf(context),
                   ),
                   title: Text(
                     m.label,
@@ -898,9 +898,9 @@ class _KeyboardScreenState extends State<KeyboardScreen> {
                     m.summary,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: RootMoteTokens.textSecondary,
+                      color: RootMoteTokens.textSecondaryOf(context),
                     ),
                   ),
                   onTap: () {
@@ -943,7 +943,7 @@ class _SimpleKeyBtn extends StatelessWidget {
   Widget build(BuildContext context) {
     return OutlinedButton(
       style: OutlinedButton.styleFrom(
-        side: const BorderSide(color: RootMoteTokens.border),
+        side: BorderSide(color: RootMoteTokens.borderOf(context)),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       onPressed: () {

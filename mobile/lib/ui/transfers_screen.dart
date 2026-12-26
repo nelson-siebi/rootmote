@@ -378,10 +378,10 @@ class _TransfersScreenState extends State<TransfersScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.swap_vert_circle_outlined,
                       size: 48,
-                      color: RootMoteTokens.textMuted,
+                      color: RootMoteTokens.textMutedOf(context),
                     ),
                     const SizedBox(height: 12),
                     const Text(
@@ -513,10 +513,10 @@ class _TransfersScreenState extends State<TransfersScreen> {
                                 t.status == TransferStatus.failed)
                               IconButton(
                                 tooltip: 'Reprendre / Relancer',
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.play_arrow_rounded,
                                   size: 20,
-                                  color: RootMoteTokens.signal,
+                                  color: RootMoteTokens.signalOf(context),
                                 ),
                                 onPressed: () =>
                                     widget.manager.resumeOrRetry(t),

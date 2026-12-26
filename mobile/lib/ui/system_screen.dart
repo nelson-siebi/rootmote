@@ -281,7 +281,7 @@ class _SystemScreenState extends State<SystemScreen> {
                             'Uptime ${_formatUptime((info?['uptime_secs'] as num?)?.toInt() ?? 0)}',
                             style: RootMoteTokens.tabular.copyWith(
                               fontSize: 12,
-                              color: RootMoteTokens.textSecondary,
+                              color: RootMoteTokens.textSecondaryOf(context),
                             ),
                           ),
                         ],
@@ -289,9 +289,9 @@ class _SystemScreenState extends State<SystemScreen> {
                       const SizedBox(height: 2),
                       Text(
                         (info?['os'] ?? '').toString(),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: RootMoteTokens.textSecondary,
+                          color: RootMoteTokens.textSecondaryOf(context),
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -312,11 +312,11 @@ class _SystemScreenState extends State<SystemScreen> {
                         const SizedBox(height: 14),
                         Divider(color: RootMoteTokens.borderOf(context)),
                         const SizedBox(height: 10),
-                        const Text(
+                        Text(
                           'Disques du PC',
                           style: TextStyle(
                             fontSize: 12,
-                            color: RootMoteTokens.textSecondary,
+                            color: RootMoteTokens.textSecondaryOf(context),
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -592,7 +592,7 @@ class _MeterRow extends StatelessWidget {
               style: RootMoteTokens.tabular.copyWith(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: RootMoteTokens.signal,
+                color: RootMoteTokens.signalOf(context),
               ),
             ),
           ],
@@ -603,7 +603,7 @@ class _MeterRow extends StatelessWidget {
           child: LinearProgressIndicator(
             value: progress,
             minHeight: 6,
-            backgroundColor: RootMoteTokens.bg,
+            backgroundColor: RootMoteTokens.bgOf(context),
           ),
         ),
       ],

@@ -254,9 +254,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   const SizedBox(height: 10),
                   Text(
                     status,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
-                      color: RootMoteTokens.textSecondary,
+                      color: RootMoteTokens.textSecondaryOf(context),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -264,7 +264,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: RootMoteTokens.surfaceRaised,
+                        color: RootMoteTokens.surfaceRaisedOf(context),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: const Text(
@@ -347,9 +347,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
           client.isConnected
               ? 'Connecté à ${client.serverName} · ${client.playerName}'
               : 'Pseudo : ${client.playerName} · Sélectionnez un PC.',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13,
-            color: RootMoteTokens.textSecondary,
+            color: RootMoteTokens.textSecondaryOf(context),
           ),
         ),
 
@@ -361,10 +361,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
             margin: const EdgeInsets.only(bottom: 16),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: RootMoteTokens.signalDim,
+              color: RootMoteTokens.signalDimOf(context),
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusControl),
               border: Border.all(
-                color: RootMoteTokens.signal.withValues(alpha: 0.5),
+                color: RootMoteTokens.signalOf(context).withValues(alpha: 0.5),
               ),
             ),
             child: Column(
@@ -372,9 +372,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
               children: [
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.system_update_rounded,
-                      color: RootMoteTokens.signal,
+                      color: RootMoteTokens.signalOf(context),
                       size: 20,
                     ),
                     const SizedBox(width: 8),
@@ -448,17 +448,17 @@ class _ConnectScreenState extends State<ConnectScreen> {
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: RootMoteTokens.signalDim,
+              color: RootMoteTokens.signalDimOf(context),
               borderRadius: BorderRadius.circular(RootMoteTokens.radiusSurface),
               border: Border.all(
-                color: RootMoteTokens.signal.withValues(alpha: 0.55),
+                color: RootMoteTokens.signalOf(context).withValues(alpha: 0.55),
               ),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.check_circle_rounded,
-                  color: RootMoteTokens.signal,
+                  color: RootMoteTokens.signalOf(context),
                   size: 28,
                 ),
                 const SizedBox(width: 14),
@@ -484,7 +484,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         }} · ${client.pingMs} ms · ${client.playerName}',
                         style: RootMoteTokens.tabular.copyWith(
                           fontSize: 12,
-                          color: RootMoteTokens.signal,
+                          color: RootMoteTokens.signalOf(context),
                         ),
                       ),
                     ],
@@ -513,7 +513,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               ),
             ),
             child: pcs.isEmpty
-                ? const Row(
+                ? Row(
                     children: [
                       SizedBox(
                         width: 20,
@@ -537,7 +537,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                               'Lancez Lancer-RootMote.bat sur Windows ou rootmote-server sur Linux.',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: RootMoteTokens.textSecondary,
+                                color: RootMoteTokens.textSecondaryOf(context),
                               ),
                             ),
                           ],
@@ -553,10 +553,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                           Expanded(
                             child: Text(
                               '${pcs.length} PC détecté(s) sur votre Wi-Fi',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: RootMoteTokens.signal,
+                                color: RootMoteTokens.signalOf(context),
                               ),
                             ),
                           ),
@@ -610,7 +610,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                       '${pc.ip}:${pc.tcpPort}',
                                       style: RootMoteTokens.tabular.copyWith(
                                         fontSize: 12,
-                                        color: RootMoteTokens.textSecondary,
+                                        color: RootMoteTokens.textSecondaryOf(context),
                                       ),
                                     ),
                                   ],
@@ -669,12 +669,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
         const SizedBox(height: 22),
 
-        const Text(
+        Text(
           'Autres modes de connexion',
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: RootMoteTokens.textSecondary,
+            color: RootMoteTokens.textSecondaryOf(context),
           ),
         ),
         const SizedBox(height: 12),
@@ -821,7 +821,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                 Icon(
                                   Icons.computer_rounded,
                                   size: 26,
-                                  color: RootMoteTokens.signal,
+                                  color: RootMoteTokens.signalOf(context),
                                 ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -837,9 +837,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                     ),
                                     Text(
                                       '${dev.os} · En ligne',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
-                                        color: RootMoteTokens.signal,
+                                        color: RootMoteTokens.signalOf(context),
                                       ),
                                     ),
                                   ],
@@ -1001,9 +1001,9 @@ class _ModeTile extends StatelessWidget {
             ),
             Text(
               subtitle,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
-                color: RootMoteTokens.textSecondary,
+                color: RootMoteTokens.textSecondaryOf(context),
               ),
             ),
           ],
@@ -1090,9 +1090,9 @@ class _QrScannerPageState extends State<_QrScannerPage> {
                   const SizedBox(height: 6),
                   Text(
                     '(${error.errorCode.name})',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: RootMoteTokens.textSecondary,
+                      color: RootMoteTokens.textSecondaryOf(context),
                     ),
                   ),
                   const SizedBox(height: 16),

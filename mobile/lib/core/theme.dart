@@ -88,6 +88,8 @@ class RootMoteTokens {
       isDark(context) ? textPrimary : const Color(0xFF0F172A);
   static Color textSecondaryOf(BuildContext context) =>
       isDark(context) ? textSecondary : const Color(0xFF475569);
+  static Color textMutedOf(BuildContext context) =>
+      isDark(context) ? textMuted : const Color(0xFF64748B);
 
   static ThemeData buildTheme() {
     const cs = ColorScheme.dark(

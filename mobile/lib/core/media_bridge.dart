@@ -40,11 +40,22 @@ class MobileMediaBridge extends ChangeNotifier {
       _initialized = true;
       _screenChannel.setMethodCallHandler(_handleScreenMethod);
       _camChannel.setMethodCallHandler(_handleCamMethod);
+      unawaited(_syncScreenRunningState());
     }
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) {
       _pollRemoteRequests();
     });
+  }
+
+  Future<void> _syncScreenRunningState() async {
+    try {
+      final running = await _screenChannel.invokeMethod<bool>('isRunning');
+      if (running == true && !sharingMobileScreen) {
+        sharingMobileScreen = true;
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   Future<void> _pollRemoteRequests() async {
@@ -77,6 +88,12 @@ class MobileMediaBridge extends ChangeNotifier {
   }
 
   Future<dynamic> _handleScreenMethod(MethodCall call) async {
+    if (call.method == 'onStopped') {
+      sharingMobileScreen = false;
+      _autoStartedScreen = false;
+      notifyListeners();
+      return;
+    }
     final c = _client;
     if (call.method == 'onFrame' &&
         sharingMobileScreen &&
@@ -136,8 +153,17 @@ class MobileMediaBridge extends ChangeNotifier {
     }
   }
 
-  Future<bool> startMobileScreen() async {
+  Future<bool> startMobileScreen({
+    int quality = 72,
+    int maxWidth = 960,
+    int targetFps = 20,
+  }) async {
     try {
+      await configureMobileScreen(
+        quality: quality,
+        maxWidth: maxWidth,
+        targetFps: targetFps,
+      );
       final ok = await _screenChannel.invokeMethod<bool>('start');
       if (ok == true) {
         sharingMobileScreen = true;
@@ -147,6 +173,21 @@ class MobileMediaBridge extends ChangeNotifier {
       }
     } catch (_) {}
     return false;
+  }
+
+  Future<void> configureMobileScreen({
+    required int quality,
+    required int maxWidth,
+    required int targetFps,
+  }) async {
+    final minFrameMs = (1000 / targetFps.clamp(4, 30)).round().clamp(33, 250);
+    try {
+      await _screenChannel.invokeMethod('configure', {
+        'quality': quality.clamp(30, 95),
+        'maxWidth': maxWidth.clamp(360, 1440),
+        'minFrameMs': minFrameMs,
+      });
+    } catch (_) {}
   }
 
   Future<void> stopMobileScreen() async {

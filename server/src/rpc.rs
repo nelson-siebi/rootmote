@@ -9,10 +9,19 @@ use std::fs::{File, OpenOptions};
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::UNIX_EPOCH;
 use sysinfo::{Disks, System};
+
+const MEDIA_REQ_TTL_MS: u64 = 8_000;
+
+fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 #[derive(Clone, Default)]
 pub struct LiveMediaState {
@@ -21,6 +30,46 @@ pub struct LiveMediaState {
     pub pending_mobile_events: Arc<Mutex<Vec<Value>>>,
     pub requested_mobile_camera: Arc<AtomicBool>,
     pub requested_mobile_screen: Arc<AtomicBool>,
+    pub last_camera_req_ms: Arc<AtomicU64>,
+    pub last_screen_req_ms: Arc<AtomicU64>,
+}
+
+impl LiveMediaState {
+    pub fn set_camera_requested(&self, active: bool) {
+        self.requested_mobile_camera.store(active, Ordering::Relaxed);
+        self.last_camera_req_ms
+            .store(if active { now_unix_ms() } else { 0 }, Ordering::Relaxed);
+    }
+
+    pub fn set_screen_requested(&self, active: bool) {
+        self.requested_mobile_screen.store(active, Ordering::Relaxed);
+        self.last_screen_req_ms
+            .store(if active { now_unix_ms() } else { 0 }, Ordering::Relaxed);
+    }
+
+    pub fn is_camera_requested(&self) -> bool {
+        if !self.requested_mobile_camera.load(Ordering::Relaxed) {
+            return false;
+        }
+        let last = self.last_camera_req_ms.load(Ordering::Relaxed);
+        if last == 0 || now_unix_ms().saturating_sub(last) > MEDIA_REQ_TTL_MS {
+            self.requested_mobile_camera.store(false, Ordering::Relaxed);
+            return false;
+        }
+        true
+    }
+
+    pub fn is_screen_requested(&self) -> bool {
+        if !self.requested_mobile_screen.load(Ordering::Relaxed) {
+            return false;
+        }
+        let last = self.last_screen_req_ms.load(Ordering::Relaxed);
+        if last == 0 || now_unix_ms().saturating_sub(last) > MEDIA_REQ_TTL_MS {
+            self.requested_mobile_screen.store(false, Ordering::Relaxed);
+            return false;
+        }
+        true
+    }
 }
 
 #[derive(Deserialize)]
@@ -116,13 +165,14 @@ pub fn handle_rpc(
             req.jpeg_b64.as_deref().unwrap_or(""),
         ),
         "media.poll_requests" => Ok(json!({
-            "req_camera": media.requested_mobile_camera.load(Ordering::Relaxed),
-            "req_screen": media.requested_mobile_screen.load(Ordering::Relaxed),
+            "req_camera": media.is_camera_requested(),
+            "req_screen": media.is_screen_requested(),
         })),
         "camera.capture_pc" => capture_pc_webcam(
             req.quality.unwrap_or(55),
             req.max_width.unwrap_or(640),
         ),
+        "camera.stop_pc" => stop_pc_webcam(),
         other => Err(format!("Commande inconnue: {other}")),
     };
 
@@ -582,8 +632,8 @@ fn encode_jpeg_under_limit(
         image::imageops::FilterType::Triangle
     };
 
-    let mut target_w = max_width.clamp(320, 1280);
-    let mut jpeg_bytes = Vec::with_capacity(32_768);
+    let mut target_w = max_width.clamp(320, 1920);
+    let mut jpeg_bytes = Vec::with_capacity(65_536);
 
     for attempt in 0..4 {
         let resized = if orig_w > target_w {
@@ -596,7 +646,7 @@ fn encode_jpeg_under_limit(
 
         let rgb = resized.to_rgb8();
         let mut q = if attempt == 0 {
-            quality.clamp(25, 80)
+            quality.clamp(25, 95)
         } else {
             35
         };
@@ -624,7 +674,11 @@ fn encode_jpeg_under_limit(
 }
 
 #[cfg(target_os = "windows")]
-fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
+pub fn capture_pc_screen_raw(
+    quality: u8,
+    max_width: u32,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, u32, u32, u32, u32, f64, f64, bool), String> {
     let monitors = xcap::Monitor::all().map_err(|e| format!("Capture écran impossible: {e}"))?;
     let monitor = monitors
         .into_iter()
@@ -638,13 +692,12 @@ fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
     let orig_w = rgba.width();
     let orig_h = rgba.height();
 
-    // Keep raw JPEG <= 44_000 bytes so Base64 + JSON stays safely under the 65535-byte u16 frame limit.
     let (jpeg_bytes, stream_w, stream_h) = encode_jpeg_under_limit(
         DynamicImage::ImageRgba8(rgba),
         max_width,
         quality,
-        44_000,
-        true,
+        max_bytes,
+        false,
     )?;
 
     let mut pt = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
@@ -662,6 +715,24 @@ fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
     let cursor_nx = ((pt.x - mon_x) as f64 / orig_w.max(1) as f64).clamp(0.0, 1.0);
     let cursor_ny = ((pt.y - mon_y) as f64 / orig_h.max(1) as f64).clamp(0.0, 1.0);
 
+    Ok((
+        jpeg_bytes,
+        orig_w,
+        orig_h,
+        stream_w,
+        stream_h,
+        cursor_nx,
+        cursor_ny,
+        cursor_visible,
+    ))
+}
+
+#[cfg(target_os = "windows")]
+fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
+    // Keep raw JPEG <= 44_000 bytes so Base64 + JSON stays safely under the 65535-byte u16 frame limit.
+    let (jpeg_bytes, orig_w, orig_h, stream_w, stream_h, cursor_nx, cursor_ny, cursor_visible) =
+        capture_pc_screen_raw(quality, max_width, 44_000)?;
+
     Ok(json!({
         "width": orig_w,
         "height": orig_h,
@@ -675,18 +746,22 @@ fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
+pub fn capture_pc_screen_raw(
+    quality: u8,
+    max_width: u32,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, u32, u32, u32, u32, f64, f64, bool), String> {
     let tmp = std::env::temp_dir().join("rootmote_screen.jpg");
     let tmp_str = tmp.to_string_lossy().to_string();
 
     // Try Wayland (grim), then X11 (import / scrot / ffmpeg)
     let ok = Command::new("grim")
-        .args(["-t", "jpeg", "-q", &quality.clamp(25, 85).to_string(), &tmp_str])
+        .args(["-t", "jpeg", "-q", &quality.clamp(25, 95).to_string(), &tmp_str])
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
         || Command::new("scrot")
-            .args(["-o", "-q", &quality.clamp(25, 85).to_string(), &tmp_str])
+            .args(["-o", "-q", &quality.clamp(25, 95).to_string(), &tmp_str])
             .status()
             .map(|s| s.success())
             .unwrap_or(false)
@@ -705,7 +780,14 @@ fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
     let orig_w = dyn_img.width();
     let orig_h = dyn_img.height();
     let (jpeg_bytes, stream_w, stream_h) =
-        encode_jpeg_under_limit(dyn_img, max_width, quality, 44_000, false)?;
+        encode_jpeg_under_limit(dyn_img, max_width, quality, max_bytes, false)?;
+    Ok((jpeg_bytes, orig_w, orig_h, stream_w, stream_h, 0.5, 0.5, false))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn capture_pc_screen(quality: u8, max_width: u32) -> Result<Value, String> {
+    let (jpeg_bytes, orig_w, orig_h, stream_w, stream_h, _, _, _) =
+        capture_pc_screen_raw(quality, max_width, 44_000)?;
     Ok(json!({
         "width": orig_w,
         "height": orig_h,
@@ -766,104 +848,149 @@ fn push_mobile_camera_frame(media: &LiveMediaState, jpeg_b64: &str) -> Result<Va
 }
 
 #[cfg(target_os = "windows")]
-fn capture_pc_webcam(quality: u8, max_width: u32) -> Result<Value, String> {
+enum CamMsg {
+    Capture(
+        u8,
+        u32,
+        std::sync::mpsc::SyncSender<Result<Value, String>>,
+    ),
+    Stop,
+}
+
+#[cfg(target_os = "windows")]
+fn webcam_sender() -> &'static std::sync::mpsc::SyncSender<CamMsg> {
     use nokhwa::pixel_format::RgbFormat;
     use nokhwa::utils::{CameraIndex, RequestedFormat, RequestedFormatType};
     use nokhwa::Camera;
     use std::sync::{mpsc, OnceLock};
+    use std::time::Duration;
 
-    type CamReq = (u8, u32, mpsc::SyncSender<Result<Value, String>>);
-    static CAM_TX: OnceLock<mpsc::SyncSender<CamReq>> = OnceLock::new();
+    static CAM_TX: OnceLock<mpsc::SyncSender<CamMsg>> = OnceLock::new();
 
-    let tx = CAM_TX.get_or_init(|| {
-        let (tx, rx) = mpsc::sync_channel::<CamReq>(2);
+    CAM_TX.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<CamMsg>(4);
         std::thread::spawn(move || {
             let mut cam_opt: Option<Camera> = None;
-            while let Ok((q_in, w_in, reply)) = rx.recv() {
-                let res = (|| -> Result<Value, String> {
-                    if cam_opt.is_none() {
-                        let index = CameraIndex::Index(0);
-                        let req = RequestedFormat::new::<RgbFormat>(
-                            RequestedFormatType::AbsoluteHighestFrameRate,
-                        );
-                        let mut cam = Camera::new(index.clone(), req)
-                            .or_else(|_| {
-                                Camera::new(
-                                    index,
-                                    RequestedFormat::new::<RgbFormat>(RequestedFormatType::None),
+            loop {
+                match rx.recv_timeout(Duration::from_secs(3)) {
+                    Ok(CamMsg::Capture(q_in, w_in, reply)) => {
+                        let res = (|| -> Result<Value, String> {
+                            if cam_opt.is_none() {
+                                let index = CameraIndex::Index(0);
+                                let req = RequestedFormat::new::<RgbFormat>(
+                                    RequestedFormatType::AbsoluteHighestFrameRate,
+                                );
+                                let mut cam = Camera::new(index.clone(), req)
+                                    .or_else(|_| {
+                                        Camera::new(
+                                            index,
+                                            RequestedFormat::new::<RgbFormat>(
+                                                RequestedFormatType::None,
+                                            ),
+                                        )
+                                    })
+                                    .map_err(|e| {
+                                        format!("Webcam PC introuvable ou occupée: {e}")
+                                    })?;
+                                cam.open_stream()
+                                    .map_err(|e| format!("Ouverture webcam impossible: {e}"))?;
+                                cam_opt = Some(cam);
+                            }
+                            let cam = cam_opt.as_mut().unwrap();
+                            let frame = match cam.frame() {
+                                Ok(f) => f,
+                                Err(e) => {
+                                    let _ = cam.stop_stream();
+                                    cam_opt = None;
+                                    return Err(format!("Capture webcam impossible: {e}"));
+                                }
+                            };
+                            let decoded = frame
+                                .decode_image::<RgbFormat>()
+                                .map_err(|e| format!("Décodage webcam impossible: {e}"))?;
+
+                            let w = decoded.width();
+                            let h = decoded.height();
+                            let raw = decoded.into_raw();
+                            let rgb_buf = image::RgbImage::from_raw(w, h, raw)
+                                .ok_or_else(|| "Buffer webcam invalide".to_string())?;
+                            let dyn_img = DynamicImage::ImageRgb8(rgb_buf);
+
+                            let target_w = w_in.clamp(320, 960);
+                            let resized = if w > target_w {
+                                let ratio = target_w as f32 / w as f32;
+                                let target_h = ((h as f32) * ratio).round().max(1.0) as u32;
+                                dyn_img.resize_exact(
+                                    target_w,
+                                    target_h,
+                                    image::imageops::FilterType::Triangle,
                                 )
-                            })
-                            .map_err(|e| format!("Webcam PC introuvable ou occupée: {e}"))?;
-                        cam.open_stream()
-                            .map_err(|e| format!("Ouverture webcam impossible: {e}"))?;
-                        cam_opt = Some(cam);
+                            } else {
+                                dyn_img
+                            };
+
+                            let rgb = resized.to_rgb8();
+                            let mut q = q_in.clamp(25, 85);
+                            let mut jpeg_bytes = Vec::new();
+                            loop {
+                                jpeg_bytes.clear();
+                                let mut cursor = Cursor::new(&mut jpeg_bytes);
+                                let mut enc = JpegEncoder::new_with_quality(&mut cursor, q);
+                                enc.encode_image(&rgb)
+                                    .map_err(|e| format!("Encodage JPEG webcam: {e}"))?;
+                                if jpeg_bytes.len() <= 45_000 || q <= 25 {
+                                    break;
+                                }
+                                q = q.saturating_sub(15).max(25);
+                            }
+
+                            Ok(json!({
+                                "width": rgb.width(),
+                                "height": rgb.height(),
+                                "jpeg_b64": B64.encode(&jpeg_bytes),
+                            }))
+                        })();
+                        let _ = reply.send(res);
                     }
-                    let cam = cam_opt.as_mut().unwrap();
-                    let frame = match cam.frame() {
-                        Ok(f) => f,
-                        Err(e) => {
+                    Ok(CamMsg::Stop) | Err(mpsc::RecvTimeoutError::Timeout) => {
+                        if let Some(mut cam) = cam_opt.take() {
                             let _ = cam.stop_stream();
-                            cam_opt = None;
-                            return Err(format!("Capture webcam impossible: {e}"));
+                            drop(cam);
                         }
-                    };
-                    let decoded = frame
-                        .decode_image::<RgbFormat>()
-                        .map_err(|e| format!("Décodage webcam impossible: {e}"))?;
-
-                    let w = decoded.width();
-                    let h = decoded.height();
-                    let raw = decoded.into_raw();
-                    let rgb_buf = image::RgbImage::from_raw(w, h, raw)
-                        .ok_or_else(|| "Buffer webcam invalide".to_string())?;
-                    let dyn_img = DynamicImage::ImageRgb8(rgb_buf);
-
-                    let target_w = w_in.clamp(320, 960);
-                    let resized = if w > target_w {
-                        let ratio = target_w as f32 / w as f32;
-                        let target_h = ((h as f32) * ratio).round().max(1.0) as u32;
-                        dyn_img.resize_exact(target_w, target_h, image::imageops::FilterType::Triangle)
-                    } else {
-                        dyn_img
-                    };
-
-                    let rgb = resized.to_rgb8();
-                    let mut q = q_in.clamp(25, 85);
-                    let mut jpeg_bytes = Vec::new();
-                    loop {
-                        jpeg_bytes.clear();
-                        let mut cursor = Cursor::new(&mut jpeg_bytes);
-                        let mut enc = JpegEncoder::new_with_quality(&mut cursor, q);
-                        enc.encode_image(&rgb)
-                            .map_err(|e| format!("Encodage JPEG webcam: {e}"))?;
-                        if jpeg_bytes.len() <= 45_000 || q <= 25 {
-                            break;
-                        }
-                        q = q.saturating_sub(15).max(25);
                     }
-
-                    Ok(json!({
-                        "width": rgb.width(),
-                        "height": rgb.height(),
-                        "jpeg_b64": B64.encode(&jpeg_bytes),
-                    }))
-                })();
-                let _ = reply.send(res);
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        if let Some(mut cam) = cam_opt.take() {
+                            let _ = cam.stop_stream();
+                            drop(cam);
+                        }
+                        break;
+                    }
+                }
             }
         });
         tx
-    });
-
-    let (rtx, rrx) = mpsc::sync_channel(1);
-    tx.send((quality, max_width, rtx))
-        .map_err(|_| "Thread caméra arrêté".to_string())?;
-    rrx.recv()
-        .map_err(|_| "Pas de réponse webcam".to_string())?
+    })
 }
 
 #[cfg(target_os = "windows")]
-#[allow(dead_code)]
-fn _unused_cam_placeholder() {}
+fn capture_pc_webcam(quality: u8, max_width: u32) -> Result<Value, String> {
+    let tx = webcam_sender();
+    let (rtx, rrx) = std::sync::mpsc::sync_channel(1);
+    tx.send(CamMsg::Capture(quality, max_width, rtx))
+        .map_err(|_| "Thread caméra arrêté".to_string())?;
+    rrx.recv().map_err(|_| "Pas de réponse webcam".to_string())?
+}
+
+#[cfg(target_os = "windows")]
+fn stop_pc_webcam() -> Result<Value, String> {
+    let _ = webcam_sender().try_send(CamMsg::Stop);
+    Ok(json!({ "stopped": true }))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn stop_pc_webcam() -> Result<Value, String> {
+    Ok(json!({ "stopped": true }))
+}
 
 #[cfg(not(target_os = "windows"))]
 fn capture_pc_webcam(_quality: u8, _max_width: u32) -> Result<Value, String> {

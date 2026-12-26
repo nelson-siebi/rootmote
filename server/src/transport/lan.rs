@@ -147,19 +147,20 @@ fn url_decode_lossy(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-/// High-speed raw TCP/HTTP file transfer server (LocalSend-class throughput on Wi-Fi).
-pub async fn run_fast_file_server(port: u16) -> Result<()> {
+/// High-speed raw TCP/HTTP file transfer & HD screen server (PIN-protected on Wi-Fi).
+pub async fn run_fast_file_server(port: u16, expected_pin: u32) -> Result<()> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = TcpListener::bind(("0.0.0.0", port)).await?;
-    info!("Fast Wi-Fi file server listening on 0.0.0.0:{port}");
+    info!("Fast Wi-Fi file & HD screen server listening on 0.0.0.0:{port} (PIN-protected)");
 
     loop {
         if let Ok((mut stream, _)) = listener.accept().await {
             tokio::spawn(async move {
                 let mut hdr_buf = Vec::with_capacity(4096);
                 let mut tmp = [0u8; 2048];
-                let mut hdr_end = None;
+                let hdr_end;
                 let mut content_len: usize = 0;
+                let mut header_pin: Option<u32> = None;
                 loop {
                     let n = match stream.read(&mut tmp).await {
                         Ok(n) if n > 0 => n,
@@ -171,8 +172,11 @@ pub async fn run_fast_file_server(port: u16) -> Result<()> {
                         let hdr_s = String::from_utf8_lossy(&hdr_buf[..pos]);
                         for line in hdr_s.lines() {
                             if let Some((k, v)) = line.split_once(':') {
-                                if k.trim().eq_ignore_ascii_case("content-length") {
+                                let kt = k.trim();
+                                if kt.eq_ignore_ascii_case("content-length") {
                                     content_len = v.trim().parse().unwrap_or(0);
+                                } else if kt.eq_ignore_ascii_case("x-rootmote-pin") {
+                                    header_pin = v.trim().parse::<u32>().ok();
                                 }
                             }
                         }
@@ -191,15 +195,65 @@ pub async fn run_fast_file_server(port: u16) -> Result<()> {
                 let query = uri.split('?').nth(1).unwrap_or("");
                 let mut target_path = String::new();
                 let mut offset: u64 = 0;
+                let mut q_param: u8 = 78;
+                let mut w_param: u32 = 1280;
+                let mut query_pin: Option<u32> = None;
                 for kv in query.split('&') {
                     if let Some((k, v)) = kv.split_once('=') {
                         if k == "path" {
                             target_path = url_decode_lossy(v);
                         } else if k == "offset" {
                             offset = v.parse().unwrap_or(0);
+                        } else if k == "q" {
+                            q_param = v.parse().unwrap_or(78);
+                        } else if k == "w" {
+                            w_param = v.parse().unwrap_or(1280);
+                        } else if k == "pin" {
+                            query_pin = v.parse::<u32>().ok();
                         }
                     }
                 }
+
+                let provided_pin = header_pin.or(query_pin);
+                if provided_pin != Some(expected_pin) {
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\nConnection: close\r\n\r\nInvalid PIN\n")
+                        .await;
+                    return;
+                }
+
+                // High-speed raw JPEG screen frame (no Base64 overhead, no 44KB RPC limit)
+                if method == "GET" && uri.starts_with("/screen.jpg") {
+                    let q = q_param.clamp(25, 95);
+                    let w = w_param.clamp(320, 1920);
+                    let res = tokio::task::spawn_blocking(move || {
+                        crate::rpc::capture_pc_screen_raw(q, w, 450_000)
+                    })
+                    .await;
+                    match res {
+                        Ok(Ok((bytes, _ow, _oh, sw, sh, cnx, cny, cvis))) => {
+                            let hdr = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Stream-W: {sw}\r\nX-Stream-H: {sh}\r\nX-Cursor-Nx: {cnx:.4}\r\nX-Cursor-Ny: {cny:.4}\r\nX-Cursor-Visible: {}\r\nConnection: close\r\n\r\n",
+                                bytes.len(),
+                                if cvis { "1" } else { "0" }
+                            );
+                            let _ = stream.write_all(hdr.as_bytes()).await;
+                            let _ = stream.write_all(&bytes).await;
+                        }
+                        Ok(Err(e)) => {
+                            let hdr = format!(
+                                "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{e}",
+                                e.len()
+                            );
+                            let _ = stream.write_all(hdr.as_bytes()).await;
+                        }
+                        Err(_) => {
+                            let _ = stream.write_all(b"HTTP/1.1 500 Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                        }
+                    }
+                    return;
+                }
+
                 if target_path.is_empty() {
                     let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n").await;
                     return;

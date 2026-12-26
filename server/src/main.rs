@@ -18,6 +18,71 @@ use tokio::sync::broadcast;
 use tracing::info;
 use transport::SharedState;
 
+fn init_logging() {
+    use std::io::Write;
+    let log_path = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("rootmote.log")))
+        .unwrap_or_else(|| std::env::temp_dir().join("rootmote.log"));
+
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .or_else(|_| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(std::env::temp_dir().join("rootmote.log"))
+        })
+        .ok();
+
+    if let Some(f) = file {
+        let shared = Arc::new(Mutex::new(f));
+        let panic_file = shared.clone();
+        std::panic::set_hook(Box::new(move |info| {
+            if let Ok(mut g) = panic_file.lock() {
+                let _ = writeln!(g, "[PANIC] {info}");
+                let _ = g.flush();
+            }
+        }));
+
+        struct LogWriter(Arc<Mutex<std::fs::File>>);
+        impl Write for LogWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                if let Ok(mut g) = self.0.lock() {
+                    let _ = g.write_all(buf);
+                    let _ = g.flush();
+                }
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                if let Ok(mut g) = self.0.lock() {
+                    let _ = g.flush();
+                }
+                Ok(())
+            }
+        }
+
+        let writer_file = shared.clone();
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_env_filter(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+            )
+            .with_writer(move || LogWriter(writer_file.clone()))
+            .init();
+    } else {
+        tracing_subscriber::fmt()
+            .with_env_filter(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+            )
+            .init();
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     #[cfg(target_os = "windows")]
@@ -25,12 +90,7 @@ async fn main() -> Result<()> {
         windows_sys::Win32::UI::WindowsAndMessaging::SetProcessDPIAware();
     }
     let _ = rustls::crypto::ring::default_provider().install_default();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
+    init_logging();
 
     let cfg = Config::parse();
 
@@ -170,9 +230,9 @@ async fn main() -> Result<()> {
         }
     });
 
-    // Spawn high-speed Wi-Fi file server (port 9880)
+    // Spawn high-speed Wi-Fi file & HD screen server (port 9880, PIN-protected)
     tokio::spawn(async move {
-        if let Err(e) = transport::lan::run_fast_file_server(9880).await {
+        if let Err(e) = transport::lan::run_fast_file_server(9880, pin).await {
             tracing::error!("Fast file server error: {e}");
         }
     });

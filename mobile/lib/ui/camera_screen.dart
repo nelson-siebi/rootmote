@@ -48,7 +48,11 @@ class _CameraScreenState extends State<CameraScreen> {
 
   @override
   void dispose() {
-    _pcTimer?.cancel();
+    if (_streamingPc) {
+      _stopPcCamera();
+    } else {
+      _pcTimer?.cancel();
+    }
     _bridge.removeListener(_onBridgeUpdate);
     super.dispose();
   }
@@ -81,9 +85,20 @@ class _CameraScreenState extends State<CameraScreen> {
   }
 
   void _stopPcCamera() {
+    final wasStreaming = _streamingPc;
     _streamingPc = false;
     _pcTimer?.cancel();
     _pcTimer = null;
+    if (wasStreaming && widget.client.isConnected) {
+      unawaited(
+        widget.client
+            .callRpc(
+              {'cmd': 'camera.stop_pc'},
+              timeout: const Duration(seconds: 2),
+            )
+            .catchError((_) => <String, dynamic>{'ok': false}),
+      );
+    }
   }
 
   Future<void> _fetchPcCam() async {
@@ -198,7 +213,7 @@ class _CameraScreenState extends State<CameraScreen> {
                 ),
                 border: Border.all(
                   color: _streamingMobile
-                      ? RootMoteTokens.signal.withValues(alpha: 0.6)
+                      ? RootMoteTokens.signalOf(context).withValues(alpha: 0.6)
                       : RootMoteTokens.borderOf(context),
                 ),
               ),
@@ -219,7 +234,7 @@ class _CameraScreenState extends State<CameraScreen> {
                           Icon(
                             Icons.videocam_outlined,
                             size: 46,
-                            color: RootMoteTokens.textMuted,
+                            color: RootMoteTokens.textMutedOf(context),
                           ),
                           const SizedBox(height: 10),
                           Text(
@@ -249,7 +264,7 @@ class _CameraScreenState extends State<CameraScreen> {
                   : 'URL sur votre PC : http://127.0.0.1:9879/camera',
               style: RootMoteTokens.tabular.copyWith(
                 fontSize: 12,
-                color: RootMoteTokens.signal,
+                color: RootMoteTokens.signalOf(context),
               ),
             ),
           ),

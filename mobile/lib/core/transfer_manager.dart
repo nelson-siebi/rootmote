@@ -395,6 +395,7 @@ class TransferManager extends ChangeNotifier {
         'http://$host:9880/download?path=${Uri.encodeQueryComponent(task.remotePath)}&offset=$existingOffset',
       );
       final req = await http.getUrl(uri);
+      req.headers.set('X-RootMote-Pin', '${client.connectedPin}');
       final resp = await req.close();
       if (resp.statusCode != 200) {
         http.close(force: true);
@@ -461,6 +462,7 @@ class TransferManager extends ChangeNotifier {
         'http://$host:9880/upload?path=${Uri.encodeQueryComponent(task.remotePath)}&offset=$offset',
       );
       final req = await http.postUrl(uri);
+      req.headers.set('X-RootMote-Pin', '${client.connectedPin}');
       req.contentLength = remainingBytes;
       var windowBytes = 0;
       var windowStart = DateTime.now();

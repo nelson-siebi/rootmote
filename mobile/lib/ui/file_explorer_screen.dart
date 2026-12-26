@@ -225,7 +225,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
               path,
               style: RootMoteTokens.tabular.copyWith(
                 fontSize: 12,
-                color: RootMoteTokens.textSecondary,
+                color: RootMoteTokens.textSecondaryOf(context),
               ),
             ),
             const SizedBox(height: 12),
@@ -516,7 +516,7 @@ class _FileExplorerScreenState extends State<FileExplorerScreen> {
                                   ),
                                   style: RootMoteTokens.tabular.copyWith(
                                     fontSize: 11,
-                                    color: RootMoteTokens.textSecondary,
+                                    color: RootMoteTokens.textSecondaryOf(context),
                                   ),
                                 ),
                           trailing: IconButton(
