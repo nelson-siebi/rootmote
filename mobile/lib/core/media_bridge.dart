@@ -175,6 +175,34 @@ class MobileMediaBridge extends ChangeNotifier {
       if (_sendingCamFrame || c == null || !c.isConnected) return;
       _sendingCamFrame = true;
       try {
+        // Fast binary path on Wi-Fi (no Base64, no 64KB u16 RPC frame limit)
+        final host = c.connectedHost;
+        if (c.mode == TransportMode.wifi && host != null && host.isNotEmpty) {
+          try {
+            final uri = Uri.parse('http://$host:9880/mobile_camera.jpg');
+            final resp = await _http
+                .post(
+                  uri,
+                  headers: {
+                    'Content-Type': 'image/jpeg',
+                    'X-RootMote-Pin': '${c.connectedPin}',
+                  },
+                  body: bytes,
+                )
+                .timeout(const Duration(seconds: 4));
+            if (resp.statusCode == 200) {
+              mobileCameraFramesSent++;
+              notifyListeners();
+              return;
+            }
+          } catch (_) {
+            // Fall through to RPC if port 9880 is unreachable
+          }
+        }
+        // RPC fallback only accepts payloads under the 65535-byte u16 frame limit
+        if (bytes.length > 44000) {
+          return;
+        }
         final res = await c.callRpc({
           'cmd': 'camera.push_mobile_frame',
           'jpeg_b64': base64Encode(bytes),

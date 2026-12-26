@@ -227,8 +227,12 @@ pub async fn run_fast_file_server(
                     return;
                 }
 
-                // High-speed raw binary upload for Mobile -> PC screen sharing (no 64KB RPC limit)
-                if method == "POST" && uri.starts_with("/mobile_screen.jpg") {
+                // High-speed raw binary upload for Mobile -> PC screen & camera (no 64KB RPC limit)
+                if method == "POST"
+                    && (uri.starts_with("/mobile_screen.jpg")
+                        || uri.starts_with("/mobile_camera.jpg"))
+                {
+                    let is_camera = uri.starts_with("/mobile_camera.jpg");
                     const MAX_MOBILE_FRAME: usize = 2 * 1024 * 1024;
                     if content_len == 0 || content_len > MAX_MOBILE_FRAME {
                         let _ = stream
@@ -246,20 +250,32 @@ pub async fn run_fast_file_server(
                         let take = (content_len - body.len()).min(n);
                         body.extend_from_slice(&tmp[..take]);
                     }
-                    if let Ok(mut guard) = media.mobile_screen_jpeg.write() {
-                        *guard = body;
-                    }
-                    let events: Vec<serde_json::Value> = if let Ok(mut q) = media.pending_mobile_events.lock() {
-                        std::mem::take(&mut *q)
+                    if is_camera {
+                        if let Ok(mut guard) = media.mobile_camera_jpeg.write() {
+                            *guard = body;
+                        }
+                        let resp_body = r#"{"ok":true}"#;
+                        let hdr = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{resp_body}",
+                            resp_body.len()
+                        );
+                        let _ = stream.write_all(hdr.as_bytes()).await;
                     } else {
-                        Vec::new()
-                    };
-                    let resp_body = serde_json::json!({ "ok": true, "events": events }).to_string();
-                    let hdr = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{resp_body}",
-                        resp_body.len()
-                    );
-                    let _ = stream.write_all(hdr.as_bytes()).await;
+                        if let Ok(mut guard) = media.mobile_screen_jpeg.write() {
+                            *guard = body;
+                        }
+                        let events: Vec<serde_json::Value> = if let Ok(mut q) = media.pending_mobile_events.lock() {
+                            std::mem::take(&mut *q)
+                        } else {
+                            Vec::new()
+                        };
+                        let resp_body = serde_json::json!({ "ok": true, "events": events }).to_string();
+                        let hdr = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{resp_body}",
+                            resp_body.len()
+                        );
+                        let _ = stream.write_all(hdr.as_bytes()).await;
+                    }
                     return;
                 }
 
