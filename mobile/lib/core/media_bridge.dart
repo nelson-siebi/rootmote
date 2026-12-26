@@ -31,6 +31,10 @@ class MobileMediaBridge extends ChangeNotifier {
   bool _sendingCamFrame = false;
   bool _autoStartedCamera = false;
   bool _autoStartedScreen = false;
+  bool _screenPromptInFlight = false;
+  bool _camPromptInFlight = false;
+  bool _userDeclinedScreenReq = false;
+  bool _userDeclinedCamReq = false;
   bool frontCam = false;
   bool torchOn = false;
   Uint8List? localCameraPreview;
@@ -70,21 +74,51 @@ class MobileMediaBridge extends ChangeNotifier {
       );
       if (res['ok'] != true) return;
       final data = res['data'] as Map<String, dynamic>;
+
       final reqCam = data['req_camera'] == true;
-      if (reqCam && !streamingMobileCamera) {
-        final ok = await startMobileCamera(autoTriggered: true);
-        if (ok) _autoStartedCamera = true;
-      } else if (!reqCam && streamingMobileCamera && _autoStartedCamera) {
-        _autoStartedCamera = false;
-        await stopMobileCamera();
+      if (!reqCam) {
+        _userDeclinedCamReq = false;
+        if (streamingMobileCamera && _autoStartedCamera) {
+          _autoStartedCamera = false;
+          await stopMobileCamera();
+        }
+      } else if (!streamingMobileCamera &&
+          !_camPromptInFlight &&
+          !_userDeclinedCamReq) {
+        _camPromptInFlight = true;
+        try {
+          final ok = await startMobileCamera(autoTriggered: true);
+          if (ok) {
+            _autoStartedCamera = true;
+          } else {
+            _userDeclinedCamReq = true;
+          }
+        } finally {
+          _camPromptInFlight = false;
+        }
       }
+
       final reqScreen = data['req_screen'] == true;
-      if (reqScreen && !sharingMobileScreen) {
-        final ok = await startMobileScreen();
-        if (ok) _autoStartedScreen = true;
-      } else if (!reqScreen && sharingMobileScreen && _autoStartedScreen) {
-        _autoStartedScreen = false;
-        await stopMobileScreen();
+      if (!reqScreen) {
+        _userDeclinedScreenReq = false;
+        if (sharingMobileScreen && _autoStartedScreen) {
+          _autoStartedScreen = false;
+          await stopMobileScreen();
+        }
+      } else if (!sharingMobileScreen &&
+          !_screenPromptInFlight &&
+          !_userDeclinedScreenReq) {
+        _screenPromptInFlight = true;
+        try {
+          final ok = await startMobileScreen();
+          if (ok) {
+            _autoStartedScreen = true;
+          } else {
+            _userDeclinedScreenReq = true;
+          }
+        } finally {
+          _screenPromptInFlight = false;
+        }
       }
     } catch (_) {}
   }

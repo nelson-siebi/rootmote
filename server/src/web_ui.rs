@@ -213,7 +213,7 @@ pub async fn run_desktop_ui(
           </div>
         </div>
 
-        <p class="hint">Vous pouvez fermer cette fenêtre : RootMote continue de tourner silencieusement sans terminal ni surcharge CPU.</p>
+        <p class="hint">Vous pouvez fermer cette fenêtre : RootMote continue de tourner silencieusement sans terminal ni surcharge CPU · <a href="/api/logs" target="_blank" style="color:var(--sig);text-decoration:underline;">Voir les logs (rootmote.log)</a></p>
       </div>
     </div>
   </div>
@@ -640,6 +640,31 @@ pub async fn run_desktop_ui(
                     let allow = path.contains("allow=1");
                     cloud.resolve_pending(allow);
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                } else if path.starts_with("/api/logs") {
+                    let log_path = std::env::current_exe()
+                        .ok()
+                        .and_then(|p| p.parent().map(|d| d.join("rootmote.log")))
+                        .filter(|p| p.exists())
+                        .unwrap_or_else(|| std::env::temp_dir().join("rootmote.log"));
+                    let content = std::fs::read_to_string(&log_path)
+                        .unwrap_or_else(|_| "Aucun log disponible pour le moment.".to_string());
+                    let max_len = 16_384;
+                    let tail = if content.len() > max_len {
+                        let start = content.len() - max_len;
+                        let safe = content
+                            .char_indices()
+                            .find(|(i, _)| *i >= start)
+                            .map(|(i, _)| i)
+                            .unwrap_or(0);
+                        &content[safe..]
+                    } else {
+                        &content
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{tail}",
+                        tail.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
                 } else if path.starts_with("/api/update/info") {
                     let exe_ms = std::env::current_exe()
                         .ok()
