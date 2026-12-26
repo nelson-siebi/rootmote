@@ -194,7 +194,8 @@ pub async fn run_desktop_ui(
               <img id="dashScreenThumb" src="" alt="Aperçu mobile" style="display:none;width:100%;max-height:160px;object-fit:contain;border-radius:8px;background:#000;border:1px solid var(--border);" />
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button class="btn" style="padding:5px 10px;font-size:12px;background:var(--sig);color:var(--sig-ink);border:0;" onclick="requestDashMirror()">Prévisualiser ici</button>
-                <a href="/mirror" class="btn">Plein écran →</a>
+                <button id="stopMirrorBtn" class="btn sec" style="display:none;padding:5px 10px;font-size:12px;" onclick="stopDashMirror()">Arrêter</button>
+                <a href="/mirror" class="btn sec" style="padding:5px 10px;font-size:12px;">Plein écran →</a>
               </div>
             </div>
             <div class="tool-card">
@@ -333,6 +334,17 @@ pub async fn run_desktop_ui(
     const img = document.getElementById('dashScreenThumb');
     img.src = '/api/mobile_screen.mjpeg?t=' + Date.now();
     img.style.display = 'block';
+    const sb = document.getElementById('stopMirrorBtn');
+    if (sb) sb.style.display = 'inline-flex';
+  }}
+
+  function stopDashMirror() {{
+    fetch('/api/mirror/request?active=0', {{ method: 'POST' }});
+    const img = document.getElementById('dashScreenThumb');
+    img.src = '';
+    img.style.display = 'none';
+    const sb = document.getElementById('stopMirrorBtn');
+    if (sb) sb.style.display = 'none';
   }}
 
   async function resolvePending(allow) {{
@@ -715,10 +727,20 @@ pub async fn run_desktop_ui(
                 } else if path.starts_with("/api/camera/request") {
                     let active = !path.contains("active=0");
                     med.set_camera_requested(active);
+                    if !active {
+                        if let Ok(mut g) = med.mobile_camera_jpeg.write() {
+                            g.clear();
+                        }
+                    }
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else if path.starts_with("/api/mirror/request") {
                     let active = !path.contains("active=0");
                     med.set_screen_requested(active);
+                    if !active {
+                        if let Ok(mut g) = med.mobile_screen_jpeg.write() {
+                            g.clear();
+                        }
+                    }
                     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
                 } else if path.starts_with("/api/mobile_screen.mjpeg") {
                     med.set_screen_requested(true);
@@ -728,6 +750,9 @@ pub async fn run_desktop_ui(
                         return;
                     }
                     loop {
+                        if !med.requested_mobile_screen.load(Ordering::Relaxed) {
+                            break;
+                        }
                         med.set_screen_requested(true);
                         let bytes = med.mobile_screen_jpeg.read().map(|g| g.clone()).unwrap_or_default();
                         if !bytes.is_empty() {
@@ -745,6 +770,9 @@ pub async fn run_desktop_ui(
                         tokio::time::sleep(std::time::Duration::from_millis(65)).await;
                     }
                     med.set_screen_requested(false);
+                    if let Ok(mut g) = med.mobile_screen_jpeg.write() {
+                        g.clear();
+                    }
                 } else if path.starts_with("/api/mobile_camera.mjpeg") {
                     med.set_camera_requested(true);
                     let hdr = b"HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=rootmote_frame\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
@@ -753,6 +781,9 @@ pub async fn run_desktop_ui(
                         return;
                     }
                     loop {
+                        if !med.requested_mobile_camera.load(Ordering::Relaxed) {
+                            break;
+                        }
                         med.set_camera_requested(true);
                         let bytes = med.mobile_camera_jpeg.read().map(|g| g.clone()).unwrap_or_default();
                         if !bytes.is_empty() {

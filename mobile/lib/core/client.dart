@@ -503,7 +503,7 @@ class RootMoteClient extends ChangeNotifier {
       }
 
       final ack = await _helloCompleter!.future.timeout(
-        const Duration(seconds: 5),
+        const Duration(seconds: 10),
       );
       if (ack.status != 0) {
         _error = 'PIN Bluetooth refusé par le PC';
@@ -526,7 +526,8 @@ class RootMoteClient extends ChangeNotifier {
       notifyListeners();
       return true;
     } on TimeoutException {
-      _error = 'Délai dépassé : vérifiez que RootMote tourne sur le PC.';
+      _error =
+          'Réponse Bluetooth trop lente : vérifiez que RootMote est lancé et appairé sur le PC.';
       _connecting = false;
       await disconnect();
       return false;
