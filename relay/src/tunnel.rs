@@ -114,8 +114,17 @@ impl TunnelRegistry {
             }
         });
 
-        while let Some(Ok(msg)) = ws_rx.next().await {
-            match msg {
+        loop {
+            let incoming = match tokio::time::timeout(
+                std::time::Duration::from_secs(65),
+                ws_rx.next(),
+            )
+            .await
+            {
+                Ok(Some(Ok(msg))) => msg,
+                _ => break,
+            };
+            match incoming {
                 Message::Binary(data) => {
                     self.bytes_relayed.fetch_add(data.len() as u64, Ordering::Relaxed);
                     if let Some(ref tx) = *client_tx.read().await {
@@ -286,8 +295,17 @@ impl TunnelRegistry {
             }
         });
 
-        while let Some(Ok(msg)) = ws_rx.next().await {
-            match msg {
+        loop {
+            let incoming = match tokio::time::timeout(
+                std::time::Duration::from_secs(65),
+                ws_rx.next(),
+            )
+            .await
+            {
+                Ok(Some(Ok(msg))) => msg,
+                _ => break,
+            };
+            match incoming {
                 Message::Binary(data) => {
                     let _ = host.to_pc_tx.try_send(data);
                 }
