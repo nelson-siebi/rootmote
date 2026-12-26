@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 
 import 'client.dart';
 
@@ -13,6 +14,7 @@ class MobileMediaBridge extends ChangeNotifier {
 
   static const _screenChannel = MethodChannel('com.rootmote/screen');
   static const _camChannel = MethodChannel('com.rootmote/camera');
+  final http.Client _http = http.Client();
 
   RootMoteClient? _client;
   Timer? _pollTimer;
@@ -87,6 +89,13 @@ class MobileMediaBridge extends ChangeNotifier {
     } catch (_) {}
   }
 
+  void _applyPcEvents(List<dynamic> events) {
+    if (events.isNotEmpty) {
+      final ev = events.last as Map<String, dynamic>;
+      lastPcAction = 'Action PC : ${ev['kind']} (${ev['nx']}, ${ev['ny']})';
+    }
+  }
+
   Future<dynamic> _handleScreenMethod(MethodCall call) async {
     if (call.method == 'onStopped') {
       sharingMobileScreen = false;
@@ -104,6 +113,38 @@ class MobileMediaBridge extends ChangeNotifier {
       if (bytes == null || bytes.isEmpty) return;
       _sendingScreenFrame = true;
       try {
+        // Fast binary path on Wi-Fi (no Base64, no 64KB u16 RPC frame limit)
+        final host = c.connectedHost;
+        if (c.mode == TransportMode.wifi && host != null && host.isNotEmpty) {
+          try {
+            final uri = Uri.parse('http://$host:9880/mobile_screen.jpg');
+            final resp = await _http
+                .post(
+                  uri,
+                  headers: {
+                    'Content-Type': 'image/jpeg',
+                    'X-RootMote-Pin': '${c.connectedPin}',
+                  },
+                  body: bytes,
+                )
+                .timeout(const Duration(seconds: 4));
+            if (resp.statusCode == 200) {
+              mobileScreenFramesSent++;
+              try {
+                final data = jsonDecode(resp.body) as Map<String, dynamic>;
+                _applyPcEvents((data['events'] as List<dynamic>?) ?? []);
+              } catch (_) {}
+              notifyListeners();
+              return;
+            }
+          } catch (_) {
+            // Fall through to RPC if port 9880 is unreachable
+          }
+        }
+        // RPC fallback only accepts payloads under the 65535-byte u16 frame limit
+        if (bytes.length > 44000) {
+          return;
+        }
         final res = await c.callRpc({
           'cmd': 'screen.push_mobile_frame',
           'jpeg_b64': base64Encode(bytes),
@@ -114,11 +155,7 @@ class MobileMediaBridge extends ChangeNotifier {
               ((res['data'] as Map<String, dynamic>)['events']
                   as List<dynamic>?) ??
               [];
-          if (events.isNotEmpty) {
-            final ev = events.last as Map<String, dynamic>;
-            lastPcAction =
-                'Action PC : ${ev['kind']} (${ev['nx']}, ${ev['ny']})';
-          }
+          _applyPcEvents(events);
           notifyListeners();
         }
       } catch (_) {

@@ -230,9 +230,10 @@ async fn main() -> Result<()> {
         }
     });
 
-    // Spawn high-speed Wi-Fi file & HD screen server (port 9880, PIN-protected)
+    // Spawn high-speed Wi-Fi file, HD PC screen & HD mobile screen server (port 9880, PIN-protected)
+    let file_media = media.clone();
     tokio::spawn(async move {
-        if let Err(e) = transport::lan::run_fast_file_server(9880, pin).await {
+        if let Err(e) = transport::lan::run_fast_file_server(9880, pin, file_media).await {
             tracing::error!("Fast file server error: {e}");
         }
     });

@@ -148,13 +148,18 @@ fn url_decode_lossy(s: &str) -> String {
 }
 
 /// High-speed raw TCP/HTTP file transfer & HD screen server (PIN-protected on Wi-Fi).
-pub async fn run_fast_file_server(port: u16, expected_pin: u32) -> Result<()> {
+pub async fn run_fast_file_server(
+    port: u16,
+    expected_pin: u32,
+    media: crate::rpc::LiveMediaState,
+) -> Result<()> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = TcpListener::bind(("0.0.0.0", port)).await?;
     info!("Fast Wi-Fi file & HD screen server listening on 0.0.0.0:{port} (PIN-protected)");
 
     loop {
         if let Ok((mut stream, _)) = listener.accept().await {
+            let media = media.clone();
             tokio::spawn(async move {
                 let mut hdr_buf = Vec::with_capacity(4096);
                 let mut tmp = [0u8; 2048];
@@ -219,6 +224,42 @@ pub async fn run_fast_file_server(port: u16, expected_pin: u32) -> Result<()> {
                     let _ = stream
                         .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\nConnection: close\r\n\r\nInvalid PIN\n")
                         .await;
+                    return;
+                }
+
+                // High-speed raw binary upload for Mobile -> PC screen sharing (no 64KB RPC limit)
+                if method == "POST" && uri.starts_with("/mobile_screen.jpg") {
+                    const MAX_MOBILE_FRAME: usize = 2 * 1024 * 1024;
+                    if content_len == 0 || content_len > MAX_MOBILE_FRAME {
+                        let _ = stream
+                            .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                            .await;
+                        return;
+                    }
+                    let mut body = Vec::with_capacity(content_len);
+                    body.extend_from_slice(&hdr_buf[end..]);
+                    while body.len() < content_len {
+                        let n = match stream.read(&mut tmp).await {
+                            Ok(n) if n > 0 => n,
+                            _ => return,
+                        };
+                        let take = (content_len - body.len()).min(n);
+                        body.extend_from_slice(&tmp[..take]);
+                    }
+                    if let Ok(mut guard) = media.mobile_screen_jpeg.write() {
+                        *guard = body;
+                    }
+                    let events: Vec<serde_json::Value> = if let Ok(mut q) = media.pending_mobile_events.lock() {
+                        std::mem::take(&mut *q)
+                    } else {
+                        Vec::new()
+                    };
+                    let resp_body = serde_json::json!({ "ok": true, "events": events }).to_string();
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{resp_body}",
+                        resp_body.len()
+                    );
+                    let _ = stream.write_all(hdr.as_bytes()).await;
                     return;
                 }
 
