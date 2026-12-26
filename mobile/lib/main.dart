@@ -6,6 +6,7 @@ import 'core/cloud_service.dart';
 import 'core/media_bridge.dart';
 import 'core/theme.dart';
 import 'core/transfer_manager.dart';
+import 'core/update_service.dart';
 import 'ui/account_screen.dart';
 import 'ui/ad_banner.dart';
 import 'ui/connect_screen.dart';
@@ -112,6 +113,7 @@ class _RootMoteHomeState extends State<RootMoteHome>
       // Automatically restore last PC session after sleep or app switch
       _client.reconnectIfNeeded();
       _cloud.fetchPublicConfigAndPlans();
+      UpdateService.instance.checkForUpdates(cloudUrl: _cloud.cloudUrl);
     }
   }
 

@@ -59,11 +59,13 @@ class UpdateService extends ChangeNotifier {
       final base = cloudUrl.trim().replaceAll(RegExp(r'/+$'), '');
       final res = await http
           .get(Uri.parse('$base/api/downloads'))
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 12));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         _remoteVersion = (data['version'] ?? '0.2.0').toString();
+        final remoteBuild = (data['build_number'] as num?)?.toInt() ?? 0;
         _remoteApkTs = (data['apk_updated_at'] ?? '').toString();
+        final updateKey = remoteBuild > 0 ? 'build:$remoteBuild' : _remoteApkTs;
         _downloadUrl = is64Bit
             ? (data['android_url'] ?? '').toString()
             : (data['android_32_url'] ?? data['android_url'] ?? '').toString();
@@ -72,7 +74,9 @@ class UpdateService extends ChangeNotifier {
         final dismissedTs = prefs.getString(_kDismissedTs) ?? '';
 
         bool newer = false;
-        if (_remoteApkTs.isNotEmpty && lastUpdateMs > 0) {
+        if (remoteBuild > 0 && _localBuild > 0) {
+          newer = remoteBuild > _localBuild;
+        } else if (_remoteApkTs.isNotEmpty && lastUpdateMs > 0) {
           final remoteDt = DateTime.tryParse(_remoteApkTs);
           if (remoteDt != null) {
             newer =
@@ -80,8 +84,11 @@ class UpdateService extends ChangeNotifier {
           }
         }
         _hasUpdate = newer && _downloadUrl.isNotEmpty;
-        if (!manual && _remoteApkTs.isNotEmpty && dismissedTs == _remoteApkTs) {
+        if (!manual && updateKey.isNotEmpty && dismissedTs == updateKey) {
           _dismissed = true;
+        }
+        if (updateKey.isNotEmpty) {
+          _remoteApkTs = updateKey;
         }
       }
     } catch (e) {

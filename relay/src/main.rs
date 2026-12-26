@@ -363,7 +363,32 @@ async fn fetch_cached_github_release(st: &AppState) -> Option<serde_json::Value>
     if !resp.status().is_success() {
         return None;
     }
-    let val: serde_json::Value = resp.json().await.ok()?;
+    let mut val: serde_json::Value = resp.json().await.ok()?;
+    if let Some(info_url) = val
+        .get("assets")
+        .and_then(|a| a.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .find(|a| a.get("name").and_then(|n| n.as_str()) == Some("release-info.json"))
+                .and_then(|a| a.get("browser_download_url").and_then(|u| u.as_str()))
+                .map(|s| s.to_string())
+        })
+    {
+        if let Ok(r2) = client
+            .get(&info_url)
+            .header("User-Agent", "RootMote-Relay")
+            .send()
+            .await
+        {
+            if r2.status().is_success() {
+                if let Ok(info_val) = r2.json::<serde_json::Value>().await {
+                    if let Some(bn) = info_val.get("build_number").and_then(|v| v.as_u64()) {
+                        val["_rootmote_build_number"] = serde_json::json!(bn);
+                    }
+                }
+            }
+        }
+    }
     *st.release_cache.write().await = Some((std::time::Instant::now(), val.clone()));
     Some(val)
 }
@@ -388,6 +413,10 @@ async fn public_downloads(State(st): State<AppState>) -> Json<serde_json::Value>
         .as_ref()
         .and_then(|v| v.get("tag_name").and_then(|s| s.as_str()))
         .map(|s| s.trim_start_matches('v').to_string());
+    let build_number = gh
+        .as_ref()
+        .and_then(|v| v.get("_rootmote_build_number").and_then(|n| n.as_u64()))
+        .unwrap_or(0);
     let find_asset_ts = |name: &str| -> Option<String> {
         gh.as_ref()?
             .get("assets")?
@@ -400,6 +429,7 @@ async fn public_downloads(State(st): State<AppState>) -> Json<serde_json::Value>
 
     Json(serde_json::json!({
         "version": gh_tag.unwrap_or_else(|| settings.get("app_version").cloned().unwrap_or_else(|| "0.2.0".into())),
+        "build_number": build_number,
         "apk_updated_at": find_asset_ts("rootmote-android.apk"),
         "setup_updated_at": find_asset_ts("RootMote-Setup.exe"),
         "windows_url": get_url("download_windows_url", "RootMote-Setup.exe"),

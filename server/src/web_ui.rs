@@ -101,6 +101,7 @@ pub async fn run_desktop_ui(
           <button class="pill-btn" data-theme-btn="light">Clair</button>
           <button class="pill-btn" data-theme-btn="dark">Sombre</button>
         </div>
+        <button id="checkUpdBtn" class="btn sec" style="padding:5px 11px;font-size:12px;" onclick="checkPcUpdate(true)">Vérifier MAJ</button>
         <span id="connPill" class="pill">En attente de connexion...</span>
       </div>
     </header>
@@ -339,26 +340,57 @@ pub async fn run_desktop_ui(
     pollStatus();
   }}
 
-  async function checkPcUpdate() {{
+  async function checkPcUpdate(manual = false) {{
+    const btn = document.getElementById('checkUpdBtn');
+    if (manual && btn) {{
+      btn.disabled = true;
+      btn.textContent = 'Vérification...';
+    }}
     try {{
       const [localR, remoteR] = await Promise.all([
         fetch('/api/update/info'),
         fetch('https://rootmote.izyboost.site/api/downloads')
       ]);
-      if (!localR.ok || !remoteR.ok) return;
+      if (!localR.ok || !remoteR.ok) {{
+        if (manual && btn) btn.textContent = 'Erreur réseau';
+        return;
+      }}
       const loc = await localR.json();
       const rem = await remoteR.json();
-      if (!rem.setup_updated_at) return;
-      if (localStorage.getItem('rm_pc_ack_ts') === rem.setup_updated_at) return;
-      const localMs = loc.build_ms || loc.exe_modified_ms || 0;
-      if (!localMs) return;
-      const remoteMs = Date.parse(rem.setup_updated_at);
-      if (remoteMs > localMs + 1800000) {{
-        window._rmPendingSetupTs = rem.setup_updated_at;
-        document.getElementById('pcUpdateBanner').style.display = 'block';
-        document.getElementById('pcUpdateSub').textContent = 'Version ' + (rem.version || 'nouvelle') + ' prête à être installée en arrière-plan.';
+      const remBuild = Number(rem.build_number || 0);
+      const locBuild = Number(loc.build_number || 0);
+      const key = remBuild > 0 ? ('build:' + remBuild) : (rem.setup_updated_at || '');
+      if (!key) {{
+        if (manual && btn) btn.textContent = 'À jour';
+        return;
       }}
-    }} catch (_) {{}}
+      if (!manual && localStorage.getItem('rm_pc_ack_ts') === key) return;
+      let isNewer = false;
+      if (remBuild > 0 && locBuild > 0) {{
+        isNewer = remBuild > locBuild;
+      }} else if (rem.setup_updated_at) {{
+        const localMs = loc.build_ms || loc.exe_modified_ms || 0;
+        const remoteMs = Date.parse(rem.setup_updated_at);
+        if (localMs && remoteMs > localMs + 120000) isNewer = true;
+      }}
+      if (isNewer) {{
+        window._rmPendingSetupTs = key;
+        document.getElementById('pcUpdateBanner').style.display = 'block';
+        document.getElementById('pcUpdateSub').textContent = 'Version ' + (rem.version || 'nouvelle') + (remBuild > 0 ? ' (build ' + remBuild + ')' : '') + ' prête à être installée en arrière-plan.';
+        if (manual && btn) btn.textContent = 'MAJ disponible';
+      }} else if (manual && btn) {{
+        btn.textContent = 'Déjà à jour';
+      }}
+    }} catch (_) {{
+      if (manual && btn) btn.textContent = 'Erreur réseau';
+    }} finally {{
+      if (manual && btn) {{
+        setTimeout(() => {{
+          btn.disabled = false;
+          btn.textContent = 'Vérifier MAJ';
+        }}, 2500);
+      }}
+    }}
   }}
 
   function dismissPcUpdate() {{
@@ -607,8 +639,12 @@ pub async fn run_desktop_ui(
                     let build_ms = option_env!("ROOTMOTE_BUILD_MS")
                         .and_then(|s| s.parse::<u64>().ok())
                         .unwrap_or(exe_ms);
+                    let build_number = option_env!("ROOTMOTE_BUILD_NUMBER")
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .unwrap_or(0);
                     let payload = json!({
                         "build_ms": build_ms,
+                        "build_number": build_number,
                         "exe_modified_ms": exe_ms,
                     })
                     .to_string();
